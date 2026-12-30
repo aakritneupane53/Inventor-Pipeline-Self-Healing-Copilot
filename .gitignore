@@ -1,0 +1,24 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Node and build output
+node_modules/
+dist/
+build/
+
+# Data and large downloads
+warehouse/
+*.parquet
+*.avro
+*.csv
+tools/*.jar
