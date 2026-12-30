@@ -11,7 +11,8 @@ The spec is `docs/Capstone_Project_2_Inventory_Maintenance_Copilot.pdf`; the arc
 - [x] Docker stack, data generator and planted defects. Checked: Iceberg tables on RustFS, data surviving a restart, and seeding 2,000,000 movements.
 - [x] `pos_db` seeded at the small scale and browsed in DBeaver.
 - [ ] Day 1, for the user: run `notebooks/01_profiling.ipynb` and save it with its outputs; read through the code; commit.
-- [ ] Next: Milestone 1, `jobs/initial_load.py`. Explain the workflow and get the user's approval before writing any code.
+- [x] Milestone 1 design agreed: Bronze, Silver and Gold layers, with reject tables and a load log (27 lakehouse tables). The mentor left this choice to us.
+- [ ] Next: build Milestone 1, `jobs/initial_load.py`. No code is written yet; wait for the user's go-ahead.
 - [ ] Milestones 2 to 7: not started. `jobs/` and `server/` are empty.
 
 The mentor's starter kit has not arrived. The stack, source schema and generator are our stand-ins, to be adjusted when it does, so keep the PDF's table and column names.
@@ -43,7 +44,7 @@ Never run `docker compose down -v` or `--reset` without asking: both delete data
 ## Architecture
 
 ```
-PostgreSQL pos_db --JDBC--> Spark jobs (jobs/) --> Iceberg lakehouse.retail (files in RustFS)
+PostgreSQL pos_db --JDBC--> Spark jobs (jobs/) --> Iceberg bronze -> silver -> retail (files in RustFS)
                                                         ^
                                                         | Spark Connect
 React (frontend/) --HTTP--> FastAPI + Claude Agent SDK (backend/) --MCP--> mcp_lakehouse/
@@ -71,12 +72,21 @@ Other planned folders: `sql/` (DDL, reconciliation), `notebooks/` (evidence), `c
 - Every tool call is logged with input, output and duration.
 
 **Data:**
-- Load directly from `pos_db` to `lakehouse.retail`. Bronze and Silver layers were discussed and dropped for now to keep things simple.
+- Three layers, each reading only the one before it:
+  - `lakehouse.bronze`: the 6 source tables exactly as received, plus `_ingested_at`.
+  - `lakehouse.silver`: the same 6 tables cleaned (duplicates removed, signs fixed). It keeps unknown product IDs as sent.
+  - `lakehouse.silver.<table>_rejects`: one per Silver table (6). Holds each row left out of Silver, as received, plus `reject_reason` and `_rejected_at`.
+  - `lakehouse.retail` (Gold): the spec's 7 tables plus `etl_watermark`, with the spec's exact names. Unknown products get `product_key = -1`.
+- Reject: older copies of a duplicate, a missing key or required value, an unknown movement type, a store or supplier that does not exist, an order line without its header. Do not reject wrong signs (Silver fixes them) or unknown products (Gold maps them to `-1`), because that would change stock totals.
+- For every table and batch: Bronze rows = Silver-accepted rows + rejected rows.
+- `lakehouse.logs.etl_log` is append-only: one row per table per step (`source_to_bronze`, `bronze_to_silver`, `silver_to_gold`) with run_id, step, table_name, started_at, finished_at, rows_read, rows_written, rows_rejected, rows_fixed, status and error_message. A failed step is logged as FAILED. A run with no new data prints a message and writes no log row, so it creates no files.
+- `trickle_append.py` skips Bronze and Silver and inserts straight into Gold, as the spec asks.
+- Bronze, Silver, the reject tables and `etl_log` also collect small files, but the copilot must not maintain them (see the maintenance gate).
 - Quantities are signed (sales, transfers out and write-offs are negative). Stock on hand = sum of movements per store and product.
 - `fact_stock_movement`: MERGE on `movement_id`, partitioned by `days(movement_ts)`.
 - `fact_purchase_order_line`: MERGE on `(po_id, line_no)`, partitioned by `months(order_date)`. Status changes update the existing line, never add a row.
-- Deduplicate each batch before MERGE. Update `etl_watermark` (one row per source table) only after the load succeeds.
-- A rerun with no new source data must change nothing, including creating no new data files.
+- Deduplicate each batch before MERGE. Update `etl_watermark` (one row per source table) only after Gold succeeds.
+- A rerun with no new source data must change nothing in any layer, including creating no new data files.
 - Full column lists are on page 4 of the spec; any extra column must be justified.
 
 **Planted defects:** the 6 in our own test data are listed in `docs/planted_defects.md`. The mentor's kit will bring different, undisclosed ones. Don't silently patch suspicious data or code: tell the user, and record symptom, proof and fix in the README.

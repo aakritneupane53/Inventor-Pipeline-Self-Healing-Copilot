@@ -6,7 +6,7 @@
 **Source:** *Capstone Project 2: Self-Healing Inventory Pipeline and Maintenance Copilot* (10-page project brief), plus our discussion.
 
 > **Important distinction**  
-> These notes separate **requirements written in the project brief** from **the optional Medallion Architecture enhancement** we discussed. The brief specifies the final Iceberg data model and pipeline behaviour, but it does not explicitly require Bronze and Silver layers or Airflow.
+> These notes separate **requirements written in the project brief** from **the Medallion Architecture we chose to add**. The brief specifies the final Iceberg data model and pipeline behaviour, but it does not explicitly require Bronze and Silver layers or Airflow.
 
 ---
 
@@ -19,7 +19,7 @@
 5. [Source data](#5-source-data)
 6. [The assignment's required Iceberg data model](#6-the-assignments-required-iceberg-data-model)
 7. [Data pipeline implementation](#7-data-pipeline-implementation)
-8. [Optional Medallion Architecture design](#8-optional-medallion-architecture-design)
+8. [Medallion Architecture design](#8-medallion-architecture-design)
 9. [Incremental loading, watermarks and MERGE](#9-incremental-loading-watermarks-and-merge)
 10. [How to run the pipeline without Airflow](#10-how-to-run-the-pipeline-without-airflow)
 11. [Small-file problem and Iceberg maintenance](#11-small-file-problem-and-iceberg-maintenance)
@@ -346,7 +346,9 @@ The health log is historical evidence for the dashboard chart. It must be append
 
 ---
 
-## 8. Optional Medallion Architecture design
+## 8. Medallion Architecture design
+
+> **Decision (30 December 2026):** we use all three layers. The mentor left this choice to us. Gold is `lakehouse.retail`.
 
 We discussed whether the pipeline could be divided into Bronze, Silver and Gold instead of extracting from PostgreSQL and cleaning/transforming everything in one Spark job.
 
@@ -378,19 +380,19 @@ Typical work:
 
 - Read PostgreSQL source tables through JDBC.
 - Preserve source records, including duplicates and suspicious values, so they can be investigated later.
-- Add ingestion metadata such as batch ID, source table/file and ingestion timestamp.
+- Add the ingestion time.
 - Append each extracted batch to the matching Bronze Iceberg table.
 
-Illustrative table names:
+Table names:
 
-- `bronze_stores`
-- `bronze_suppliers`
-- `bronze_products`
-- `bronze_stock_movements`
-- `bronze_purchase_orders`
-- `bronze_purchase_order_lines`
+- `stores`
+- `suppliers`
+- `products`
+- `stock_movements`
+- `purchase_orders`
+- `purchase_order_lines`
 
-Example metadata columns might include `_ingested_at`, `_batch_id` and `_source_table`. The precise metadata design is a project choice.
+We add one metadata column, `_ingested_at`. Every row in a run gets the same value, so it also identifies the batch.
 
 ### 8.2 Silver — clean and validate
 
@@ -409,14 +411,28 @@ Example concept:
 
 ```python
 bronze_df = spark.table(
-    "lakehouse.bronze.bronze_stock_movements"
+    "lakehouse.bronze.stock_movements"
 )
 
 valid_df = bronze_df.filter("quantity IS NOT NULL")
 rejected_df = bronze_df.filter("quantity IS NULL")
 ```
 
-This is only a simple illustration. A real job should write rejected records to a rejection table and use deterministic duplicate handling. `dropDuplicates()` alone may not guarantee which version is retained when duplicate records have different update timestamps.
+**In this project:** Silver removes duplicate movements, fixes signs and keeps unknown product IDs as sent. Each Silver table has its own reject table, such as `stock_movements_rejects`. It holds the row as received, plus `reject_reason` and `_rejected_at`.
+
+| Problem | What happens |
+|---|---|
+| Older copy of a duplicate | Rejected: `duplicate` |
+| Missing key or required value | Rejected |
+| Unknown movement type | Rejected |
+| Store or supplier does not exist | Rejected |
+| Order line without its header | Rejected |
+| Wrong sign | Fixed, not rejected |
+| Unknown product | Kept; Gold uses the "Unknown" product |
+
+**Check:** Bronze rows = Silver rows + rejected rows.
+
+The code above is only a simple illustration. A real job should write rejected records to a rejection table and use deterministic duplicate handling. `dropDuplicates()` alone may not guarantee which version is retained when duplicate records have different update timestamps.
 
 ### 8.3 Gold — business-ready model
 
@@ -429,33 +445,49 @@ Gold reads Silver tables and applies business modelling:
 
 For this assignment, the Gold outputs should preserve the exact required final table names and structure in `lakehouse.retail`, such as `dim_store`, `dim_product`, `fact_stock_movement` and `fact_purchase_order_line`.
 
-### 8.4 Recommended compromise
+### Load log — what happened between layers
+
+`lakehouse.logs.etl_log` gets one row per table for each step: source to Bronze, Bronze to Silver, and Silver to Gold. One table with a `step` column covers all three, so a whole run can be read in one query.
+
+It records the run ID, step, table, start and end time, rows read, written, rejected and fixed, the status, and the error message if a step fails. A run with no new data writes no log row, because the brief says such a run must create no new data files.
+
+**Rejects or log?** A reject table answers "which rows were left out, and why?". The log answers "did each step work, and how many rows moved?".
+
+### 8.4 Layout we use
 
 The project brief specifies the seven final tables in `lakehouse.retail`; it does **not** explicitly require Bronze and Silver namespaces. Therefore:
 
 - Keep the required Gold/final outputs in `lakehouse.retail`.
-- Add `lakehouse.bronze` and `lakehouse.silver` only as an enhancement, after confirming with the mentor.
+- Add `lakehouse.bronze` and `lakehouse.silver` as our own enhancement.
 - Do not rename or replace the required final tables.
 
-Possible layout:
+Layout:
 
 ```text
 lakehouse.bronze
-    bronze_stores
-    bronze_suppliers
-    bronze_products
-    bronze_stock_movements
-    bronze_purchase_orders
-    bronze_purchase_order_lines
+    stores
+    suppliers
+    products
+    stock_movements
+    purchase_orders
+    purchase_order_lines
 
 lakehouse.silver
-    silver_stores
-    silver_suppliers
-    silver_products
-    silver_stock_movements
-    silver_purchase_orders
-    silver_purchase_order_lines
-    rejection tables, if required by the design
+    stores
+    suppliers
+    products
+    stock_movements
+    purchase_orders
+    purchase_order_lines
+    stores_rejects
+    suppliers_rejects
+    products_rejects
+    stock_movements_rejects
+    purchase_orders_rejects
+    purchase_order_lines_rejects
+
+lakehouse.logs
+    etl_log
 
 lakehouse.retail
     dim_date
@@ -520,7 +552,7 @@ For this capstone, if no new source data has appeared, running the incremental j
 
 ### Watermark update timing
 
-The brief says watermarks are updated only after the load succeeds. If Medallion layers are introduced, it is safer to track progress by stage/batch so that a successful Bronze write is not incorrectly treated as a successful Silver and Gold load. Each stage should be restartable without duplicating already committed output.
+The brief says watermarks are updated only after the load succeeds. With our three layers, the watermark moves only after Gold succeeds, so a successful Bronze write is never mistaken for a finished load. Each stage should be restartable without duplicating already committed output.
 
 ---
 
@@ -533,7 +565,7 @@ There are two separate ideas:
 - **Pipeline execution/orchestration:** which jobs run, and in what order.
 - **Scheduling:** when the pipeline starts.
 
-A Python controller can run the jobs in sequence:
+We use one job file with one function per layer. An alternative, shown here only as an example, is a Python controller that runs separate jobs in sequence:
 
 ```text
 run_pipeline.py
@@ -559,9 +591,9 @@ if __name__ == "__main__":
 
 The actual implementation should check each job's exit status and stop if a previous stage fails. It should also log the run ID, batch ID, start/end time, counts and errors.
 
-Ways to start the controller:
+Ways to start a job:
 
-1. **Manual:** run `python jobs/run_pipeline.py` when needed.
+1. **Manual:** run `python jobs/incremental_load.py` when needed.
 2. **Operating system scheduler:** Windows Task Scheduler or Linux `cron` can start the script at a configured time.
 3. **Airflow or another orchestrator:** optional if the mentor requires it or if the project is extended.
 
@@ -700,7 +732,7 @@ The exact Docker Desktop settings depend on the installed version and storage ba
 
 ## 14. Suggested project structure
 
-The following is a possible structure if the Medallion enhancement is accepted. It is not claimed to be the mentor's original starter-kit structure.
+This is the planned structure. It is not the mentor's original starter-kit structure.
 
 ```text
 kailash-inventory/
@@ -711,25 +743,17 @@ kailash-inventory/
 ├── README.md
 │
 ├── jobs/
-│   ├── bronze/
-│   │   └── postgres_to_bronze.py
-│   ├── silver/
-│   │   └── bronze_to_silver.py
-│   ├── gold/
-│   │   ├── load_dimensions.py
-│   │   └── load_facts.py
+│   ├── initial_load.py        (one function per layer)
 │   ├── incremental_load.py
 │   ├── trickle_append.py
-│   ├── health_check.py
-│   └── run_pipeline.py
+│   └── health_check.py
 │
 ├── sql/
-│   ├── bronze/
-│   ├── silver/
-│   └── gold/
+│   ├── create_tables.sql
+│   └── reconciliation.sql
 │
 ├── notebooks/
-│   └── data_profiling.ipynb
+│   └── 01_profiling.ipynb
 │
 ├── config/
 │   └── settings.py
@@ -790,22 +814,21 @@ Keep secrets in `.env`, ensure `.env` is ignored by Git, and never commit API ke
 - Incremental loading must use watermarks and MERGE for the two fact tables.
 - The AI copilot must report real health measurements and require human approval for maintenance.
 
-### What we discussed as an optional design enhancement
+### What we chose to add
 
 - Add Bronze, Silver and Gold Iceberg layers.
+- Add one reject table per Silver table, and one load log shared by all steps.
 - Keep the assignment's required final tables in `lakehouse.retail`.
-- Use separate Spark jobs for each layer, or separate functions within a controller.
-- Use a Python controller for job order.
-- Optionally use Windows Task Scheduler or cron to trigger the controller.
+- Use one job file with one function per layer, so the order is fixed in the code and no separate controller is needed.
+- Optionally use Windows Task Scheduler or cron to start the job.
 
 ### What must be confirmed when the starter kit arrives
 
 1. Exact PostgreSQL column names, data types, primary keys and update behaviour.
 2. Docker Compose service names, ports, credentials and volume configuration.
 3. Spark and Iceberg catalog configuration.
-4. Whether the mentor approves additional Bronze and Silver namespaces/tables.
-5. How source watermarks should be calculated, especially for late or updated records.
-6. Whether the mentor expects a particular job execution method or scheduler.
+4. How source watermarks should be calculated, especially for late or updated records.
+5. Whether the mentor expects a particular job execution method or scheduler.
 
 ### Current working principle
 
@@ -818,11 +841,11 @@ Do not invent source columns or assume the starter kit configuration. First insp
 - **PostgreSQL** is the source of the business data.
 - **Spark** reads and processes the data.
 - **Iceberg** stores the resulting tables and metadata.
-- **Bronze → Silver → Gold** is a proposed layered enhancement, with each layer stored in Iceberg.
+- **Bronze → Silver → Gold** are the three layers we use, each stored in Iceberg.
 - **Incremental loading** keeps the lakehouse updated without reloading all historical data.
 - **Watermarks and MERGE** help track progress and prevent duplicate records.
-- **A Python controller** can run the pipeline jobs in order; Airflow is not explicitly mandated.
-- **A scheduler** can trigger the controller, but scheduling and processing are separate concerns.
+- **Each job runs its layers in order**; Airflow is not explicitly mandated.
+- **A scheduler** can start the job, but scheduling and processing are separate concerns.
 - **The maintenance copilot** reads health, proposes a plan and executes only after human approval.
 
 **Core idea:** Build a reliable data pipeline first. Then build an AI assistant that can inspect and safely maintain the Iceberg lakehouse.

@@ -1,8 +1,8 @@
 # Kailash Mart: Self-Healing Inventory Pipeline and Maintenance Copilot
 
-Loads stock and purchasing data from PostgreSQL into Iceberg tables, reproduces the small-file problem, and gives an AI copilot tools to report table health and clean up **only after a person presses Confirm**.
+Loads stock and purchasing data from PostgreSQL into Iceberg tables through Bronze, Silver and Gold layers, reproduces the small-file problem, and gives an AI copilot tools to report table health and clean up **only after a person presses Confirm**.
 
-**Status (30 December 2026):** the environment and sample data are ready, and source profiling is in progress. Next is Milestone 1, the initial load. The load jobs, copilot and dashboard are not built yet.
+**Status (30 December 2026):** the environment and sample data are ready, and source profiling is in progress. Next is Milestone 1, the initial load: its design is agreed, but it is not built. The load jobs, copilot and dashboard are not built yet.
 
 The mentor's starter kit has not arrived, so the Docker setup and data generator here are our own, based on the project brief in `docs/`.
 
@@ -36,6 +36,47 @@ Needs Docker with about 6 GB of memory available, and about 10 GB of free disk.
 **DBeaver says `invalid value for parameter "TimeZone": "Asia/Katmandu"`?** Add `-Duser.timezone=Asia/Kathmandu` as the last line of `dbeaver.ini` and restart it.
 
 `docker compose stop` pauses the stack and keeps the data. `docker compose down -v` deletes all of it.
+
+## Data layers (planned)
+
+```
+pos_db -> lakehouse.bronze -> lakehouse.silver -> lakehouse.retail (Gold)
+          exact copy          cleaned             final tables
+                                 |
+                                 +-> lakehouse.silver.<table>_rejects (rows left out, with the reason)
+
+Every step also writes to lakehouse.logs.etl_log
+```
+
+| Group | Tables |
+|---|---:|
+| Bronze | 6 |
+| Silver | 6 |
+| Rejects, one per Silver table | 6 |
+| Gold, including `etl_watermark` | 8 |
+| Load log | 1 |
+| **Total in the lakehouse** | **27** |
+
+PostgreSQL is only the source: the pipeline adds no tables to it.
+
+Example: sale 101 is sent twice with quantity `+3`, for product 2003, which does not exist.
+
+| Layer | What is stored |
+|---|---|
+| Bronze | 2 rows, `+3`, product 2003 |
+| Silver | 1 row, `-3`, product 2003 |
+| Rejects | 1 row, `+3`, reason `duplicate` |
+| Gold | 1 row, `-3`, product key `-1` ("Unknown") |
+
+Wrong signs are fixed, not rejected, and unknown products are kept, so that no stock goes missing. For every table, Bronze rows = Silver rows + rejected rows.
+
+`etl_log` gets one row per table per step. Example, using our test data:
+
+| step | table_name | rows_read | rows_written | rows_rejected | rows_fixed | status |
+|---|---|---:|---:|---:|---:|---|
+| bronze_to_silver | stock_movements | 215,975 | 215,243 | 732 | 427 | SUCCESS |
+
+The brief asks only for the final tables. We add the rest to keep a raw copy, show each defect before and after its fix, and rebuild Gold without rereading PostgreSQL. The cost is more tables, more writes and more small files. The copilot maintains only the two Gold fact tables.
 
 ## Adding source data
 
