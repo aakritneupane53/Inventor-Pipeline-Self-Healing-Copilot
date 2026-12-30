@@ -4,7 +4,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-Built so far: the Docker stack, `data_generator/` and `notebooks/01_profiling.ipynb` (Day 1). Jobs, MCP server, backend and dashboard are still to come. The spec is `docs/Capstone_Project_2_Inventory_Maintenance_Copilot.pdf`; the architecture and rules below come from it and describe the target. Update this file as milestones land.
+The spec is `docs/Capstone_Project_2_Inventory_Maintenance_Copilot.pdf`; the architecture and rules below come from it and describe the target. Update this section as milestones land.
+
+**Progress (last updated 2026-12-30)**
+
+- [x] Docker stack, data generator and planted defects. Checked: Iceberg tables on RustFS, data surviving a restart, and seeding 2,000,000 movements.
+- [x] `pos_db` seeded at the small scale and browsed in DBeaver.
+- [ ] Day 1, for the user: run `notebooks/01_profiling.ipynb` and save it with its outputs; read through the code; commit.
+- [ ] Next: Milestone 1, `jobs/initial_load.py`. Explain the workflow and get the user's approval before writing any code.
+- [ ] Milestones 2 to 7: not started. `jobs/` and `server/` are empty.
 
 The mentor's starter kit has not arrived. The stack, source schema and generator are our stand-ins, to be adjusted when it does, so keep the PDF's table and column names.
 
@@ -26,6 +34,7 @@ Never run `docker compose down -v` or `--reset` without asking: both delete data
 
 - One Spark Connect server (`spark`) does all Spark work. Jupyter and jobs are clients through `SPARK_REMOTE`; never start a second Spark, because Docker has only about 6 GB. RDD and `sparkContext` APIs do not work over Connect.
 - Hosts inside the network: `postgres:5432`, `rustfs:9000`, `iceberg-rest:8181`, `spark:15002`. On the laptop: Jupyter 8888, RustFS console 9001.
+- Postgres reads `PG_USER` and `PG_PASSWORD` only when its volume is first created. Changing them in `.env` later breaks every login.
 - RustFS replaces MinIO, whose official images are no longer published.
 - Timestamps are `timestamptz` and Spark runs in UTC. Stores trade 07:00 to 21:00 Nepal time (UTC+5:45).
 - The generator uses simulated time that continues from `max(updated_at)`, so it does not match the real clock.

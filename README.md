@@ -2,7 +2,7 @@
 
 Loads stock and purchasing data from PostgreSQL into Iceberg tables, reproduces the small-file problem, and gives an AI copilot tools to report table health and clean up **only after a person presses Confirm**.
 
-**Status:** Day 1 (environment and source profiling). The load jobs, copilot and dashboard are not built yet.
+**Status (30 December 2026):** the environment and sample data are ready, and source profiling is in progress. Next is Milestone 1, the initial load. The load jobs, copilot and dashboard are not built yet.
 
 The mentor's starter kit has not arrived, so the Docker setup and data generator here are our own, based on the project brief in `docs/`.
 
@@ -30,6 +30,10 @@ Needs Docker with about 6 GB of memory available, and about 10 GB of free disk.
 | RustFS console (log in with the S3 keys) | http://127.0.0.1:9001/rustfs/console/ |
 | Spark Connect | `sc://127.0.0.1:15002` |
 | PostgreSQL, database `pos_db` | `127.0.0.1:5432` |
+
+**Set `PG_USER` and `PG_PASSWORD` before the first start.** Postgres saves them when its database is created, so changing `.env` later breaks the login.
+
+**DBeaver says `invalid value for parameter "TimeZone": "Asia/Katmandu"`?** Add `-Duser.timezone=Asia/Kathmandu` as the last line of `dbeaver.ini` and restart it.
 
 `docker compose stop` pauses the stack and keeps the data. `docker compose down -v` deletes all of it.
 
