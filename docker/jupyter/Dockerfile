@@ -1,6 +1,8 @@
 FROM python:3.11-slim
-RUN pip install --no-cache-dir "pyspark[connect]==3.5.8" "pandas<3" "numpy<2" "pyarrow==17.*" "psycopg[binary]==3.*" "jupyterlab==4.*" "pytest==8.*" \
-    && useradd --create-home --uid 1000 jupyter
+COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /usr/local/bin/uv
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv UV_PYTHON_DOWNLOADS=never PATH=/opt/venv/bin:$PATH
+COPY pyproject.toml uv.lock /opt/app/
+RUN uv sync --frozen --no-cache --project /opt/app && useradd --create-home --uid 1000 jupyter
 USER jupyter
 WORKDIR /work
 CMD ["jupyter", "lab", "--ip=0.0.0.0", "--no-browser"]

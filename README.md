@@ -53,7 +53,7 @@ docker compose exec spark java -jar /opt/tools/avro-tools.jar tojson <file.avro>
 
 ## Tech stack
 
-Spark 3.5.8 (one shared Spark Connect server), Iceberg 1.10.1 with its REST catalog, RustFS 1.0.7, PostgreSQL 16, Python 3.11.
+Spark 3.5.8 (one shared Spark Connect server), Iceberg 1.10.1 with its REST catalog, RustFS 1.0.7, PostgreSQL 16, Python 3.11 with packages locked by uv (`docker/jupyter/uv.lock`).
 
 RustFS replaces the MinIO named in the brief, because MinIO's official images are no longer published. Both use the S3 protocol and the same ports.
 

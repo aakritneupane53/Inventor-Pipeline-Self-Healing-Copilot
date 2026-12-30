@@ -29,7 +29,7 @@ Never run `docker compose down -v` or `--reset` without asking: both delete data
 - RustFS replaces MinIO, whose official images are no longer published.
 - Timestamps are `timestamptz` and Spark runs in UTC. Stores trade 07:00 to 21:00 Nepal time (UTC+5:45).
 - The generator uses simulated time that continues from `max(updated_at)`, so it does not match the real clock.
-- The host's Python is too new for Spark 3.5. Run Python in the `jupyter` container.
+- The host's Python is too new for Spark 3.5. Run Python in the `jupyter` container. Its packages are managed with uv, not pip: `cd docker/jupyter && uv add <package>`, then `docker compose up -d --build jupyter`.
 
 ## Architecture
 

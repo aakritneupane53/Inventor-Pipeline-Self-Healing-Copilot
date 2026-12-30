@@ -1,0 +1,13 @@
+[project]
+name = "kailash-jupyter"
+version = "0.1.0"
+requires-python = "==3.11.*"
+dependencies = [
+    "jupyterlab==4.*",
+    "numpy<2",
+    "pandas<3",
+    "psycopg[binary]==3.*",
+    "pyarrow==17.*",
+    "pyspark[connect]==3.5.8",
+    "pytest==8.*",
+]
