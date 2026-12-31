@@ -2,7 +2,8 @@ import random
 from collections import Counter
 from datetime import date, datetime, timedelta
 
-from generate import CLOSES, NEPAL, OPENS, QUARTER, movements, new_order, next_quarter, progress_order
+from generate import (CATALOG, CLOSES, NEPAL, OPENS, PRODUCT_COUNT, QUARTER, SUPPLIER_COUNT, movements, new_order,
+                      next_quarter, products, progress_order, suppliers)
 
 START = datetime(2026, 1, 1, 7, tzinfo=NEPAL)
 
@@ -21,6 +22,14 @@ def test_batch_ends_on_the_quarter_and_never_sells_missing_stock():
     assert max(r[6] for r in rows) == START + QUARTER
     assert min(r[6] for r in rows) > START
     assert min(stock.values()) >= 0
+
+
+def test_catalog_gives_the_right_number_of_unique_names():
+    supplier_rows, product_rows = suppliers(random.Random(1)), products(random.Random(1))
+    assert len({r[1] for r in supplier_rows}) == len(supplier_rows) == SUPPLIER_COUNT
+    assert len({r[1] for r in product_rows}) == len(product_rows) == PRODUCT_COUNT
+    assert {r[2] for r in product_rows} == set(CATALOG["categories"])
+    assert {r[3] for r in product_rows} == set(CATALOG["brands"])
 
 
 def test_every_movement_defect_is_planted():

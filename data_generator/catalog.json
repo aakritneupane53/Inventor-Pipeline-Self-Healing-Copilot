@@ -1,0 +1,93 @@
+{
+  "stores": [
+    ["Kailash Mart Baneshwor", "Kathmandu", "Supermarket"],
+    ["Kailash Mart Chabahil", "Kathmandu", "Supermarket"],
+    ["Kailash Mart Kalanki", "Kathmandu", "Express"],
+    ["Kailash Mart Balaju", "Kathmandu", "Express"],
+    ["Kailash Mart Budhanilkantha", "Kathmandu", "Hypermarket"],
+    ["Kailash Mart Jawalakhel", "Lalitpur", "Supermarket"],
+    ["Kailash Mart Satdobato", "Lalitpur", "Express"],
+    ["Kailash Mart Imadol", "Lalitpur", "Supermarket"],
+    ["Kailash Mart Suryabinayak", "Bhaktapur", "Supermarket"],
+    ["Kailash Mart Thimi", "Bhaktapur", "Express"],
+    ["Kailash Mart Lakeside", "Pokhara", "Hypermarket"],
+    ["Kailash Mart Mahendrapul", "Pokhara", "Supermarket"]
+  ],
+  "supplier_names": [
+    "Bagmati", "Gandaki", "Karnali", "Lumbini", "Mechi", "Mahakali", "Narayani", "Rapti", "Sagarmatha", "Janakpur",
+    "Dhaulagiri", "Bheri", "Seti", "Koshi", "Trishuli", "Tamakoshi", "Birgunj", "Biratnagar", "Butwal", "Dharan"
+  ],
+  "supplier_types": ["Traders", "Distributors", "Wholesale", "Suppliers"],
+  "brands": [
+    "Himal", "Annapurna", "Sagar", "Everfresh", "Gorkha", "Lumbini", "Mithila", "Koshi", "Terai", "Yeti",
+    "Machhapuchhre", "Rara", "Phewa", "Danphe", "Laliguras", "Tilicho", "Manaslu", "Langtang", "Makalu", "Ilam Hills",
+    "Mustang Valley", "Pokhreli", "Patan Craft", "Bhojpur", "Palpa", "Sunrise", "Greenleaf", "Pure Nest", "Daily Choice", "Home Star",
+    "Golden Harvest", "Silver Peak", "Blue Lotus", "Red Panda", "Mountain Dawn", "Fresh Basket", "Happy Home", "Smart Buy", "Nepali Swad", "Sherpa"
+  ],
+  "categories": {
+    "Staples": {
+      "sizes": ["500 g", "1 kg", "2 kg", "5 kg", "10 kg"],
+      "items": ["Basmati Rice", "Jeera Masino Rice", "Wheat Flour", "Maize Flour", "Buckwheat Flour", "Red Lentils", "Black Lentils", "Chickpeas", "Kidney Beans", "Sugar"]
+    },
+    "Oils": {
+      "sizes": ["200 ml", "500 ml", "1 L", "2 L", "5 L"],
+      "items": ["Mustard Oil", "Sunflower Oil", "Soybean Oil", "Olive Oil", "Sesame Oil", "Rice Bran Oil", "Coconut Cooking Oil", "Groundnut Oil"]
+    },
+    "Snacks": {
+      "sizes": ["50 g", "100 g", "200 g", "400 g"],
+      "items": ["Instant Noodles", "Potato Chips", "Beaten Rice", "Peanuts", "Bhujia", "Dalmoth", "Popcorn", "Banana Chips", "Rice Crackers", "Roasted Cashews"]
+    },
+    "Bakery": {
+      "sizes": ["100 g", "250 g", "400 g", "800 g"],
+      "items": ["White Bread", "Brown Bread", "Butter Cookies", "Digestive Biscuits", "Cream Biscuits", "Rusk", "Burger Buns", "Fruit Cake", "Muffins", "Croissants"]
+    },
+    "Beverages": {
+      "sizes": ["250 ml", "500 ml", "1 L", "2 L"],
+      "items": ["Mango Juice", "Orange Juice", "Apple Juice", "Litchi Juice", "Drinking Water", "Cola", "Lemon Soda", "Energy Drink", "Iced Tea", "Coconut Water"]
+    },
+    "Tea and Coffee": {
+      "sizes": ["50 g", "100 g", "250 g", "500 g"],
+      "items": ["Tea Leaves", "Green Tea", "Masala Tea", "Tulsi Tea", "Instant Coffee", "Ground Coffee", "Coffee Beans", "Drinking Chocolate"]
+    },
+    "Dairy": {
+      "sizes": ["100 g", "200 g", "500 g", "1 kg"],
+      "items": ["Milk Powder", "Yoghurt", "Butter", "Paneer", "Ghee", "Yak Cheese", "Mozzarella", "Cheese Slices", "Fresh Cream", "Khuwa"]
+    },
+    "Frozen Foods": {
+      "sizes": ["250 g", "500 g", "1 kg"],
+      "items": ["Chicken Momo", "Buff Momo", "Vegetable Momo", "Green Peas", "French Fries", "Chicken Sausages", "Fish Fillets", "Mixed Vegetables", "Frozen Paratha", "Ice Cream"]
+    },
+    "Spices": {
+      "sizes": ["25 g", "50 g", "100 g", "200 g", "500 g"],
+      "items": ["Turmeric", "Cumin", "Chilli Powder", "Coriander", "Garam Masala", "Timur", "Black Pepper", "Cardamom", "Cinnamon", "Fenugreek"]
+    },
+    "Sauces and Pickles": {
+      "sizes": ["200 g", "400 g", "1 kg"],
+      "items": ["Tomato Ketchup", "Chilli Sauce", "Soy Sauce", "Mango Pickle", "Lapsi Pickle", "Radish Pickle", "Mayonnaise", "Mixed Fruit Jam", "Honey", "Peanut Butter"]
+    },
+    "Personal Care": {
+      "sizes": ["50 ml", "100 ml", "200 ml", "400 ml"],
+      "items": ["Shampoo", "Conditioner", "Hair Oil", "Hand Wash", "Body Wash", "Body Lotion", "Face Wash", "Sunscreen", "Mouthwash", "Aloe Vera Gel"]
+    },
+    "Baby Care": {
+      "sizes": ["Pack of 10", "Pack of 20", "Pack of 40", "Pack of 80"],
+      "items": ["Newborn Diapers", "Toddler Diapers", "Diaper Pants", "Baby Wipes", "Cotton Buds", "Nursing Pads", "Baby Bibs", "Bottle Liners"]
+    },
+    "Cleaning": {
+      "sizes": ["250 ml", "500 ml", "1 L", "5 L"],
+      "items": ["Liquid Detergent", "Dish Soap", "Floor Cleaner", "Bleach", "Glass Cleaner", "Toilet Cleaner", "Fabric Softener", "Kitchen Degreaser", "Phenyl", "Disinfectant"]
+    },
+    "Household": {
+      "sizes": ["Single", "Pack of 2", "Pack of 4", "Pack of 12"],
+      "items": ["Candles", "Light Bulbs", "Matches", "Paper Towels", "Storage Box", "Scrub Pads", "Bin Bags", "Aluminium Foil", "Clothes Pegs", "Batteries"]
+    },
+    "Stationery": {
+      "sizes": ["Single", "Pack of 5", "Pack of 10", "Pack of 20"],
+      "items": ["Notebooks", "Ballpoint Pens", "Pencils", "Erasers", "Markers", "Glue Sticks", "Sticky Notes", "Envelopes", "Document Folders", "Crayons"]
+    },
+    "Pet Supplies": {
+      "sizes": ["400 g", "1 kg", "3 kg", "10 kg"],
+      "items": ["Dog Food", "Puppy Food", "Cat Food", "Kitten Food", "Dog Biscuits", "Cat Litter", "Bird Seed", "Fish Food"]
+    }
+  }
+}

@@ -74,7 +74,7 @@ Wrong signs are fixed, not rejected, and unknown products are kept, so that no s
 
 | step | table_name | rows_read | rows_written | rows_rejected | rows_fixed | status |
 |---|---|---:|---:|---:|---:|---|
-| bronze_to_silver | stock_movements | 215,975 | 215,243 | 732 | 427 | SUCCESS |
+| bronze_to_silver | stock_movements | 2,007,084 | 1,999,344 | 7,740 | 4,726 | SUCCESS |
 
 The brief asks only for the final tables. We add the rest to keep a raw copy, show each defect before and after its fix, and rebuild Gold without rereading PostgreSQL. The cost is more tables, more writes and more small files. The copilot maintains only the two Gold fact tables.
 
@@ -85,7 +85,7 @@ docker compose exec jupyter python data_generator/generate.py --minutes 15   # o
 docker compose exec jupyter python data_generator/generate.py --day          # a trading day, plus purchase order changes
 ```
 
-Each batch continues from where the data ends, during opening hours (07:00 to 21:00 Nepal time). The seed is fixed, so the same commands give the same data.
+Each batch continues from where the data ends, during opening hours (07:00 to 21:00 Nepal time). The seed is fixed, so the same commands give the same data. Store, supplier and product names are in `data_generator/catalog.json`.
 
 `SCALE=0.1` gives about 200,000 movements. For the full 2,000,000, set `SCALE=1`, run `docker compose up -d`, then seed again with `--seed-all --reset`. **`--reset` deletes the existing source data.**
 

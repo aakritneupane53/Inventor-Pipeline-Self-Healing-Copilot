@@ -5,10 +5,12 @@
   python data_generator/generate.py --day                one full trading day, plus purchase order changes
 
 The random seed is fixed, so the same commands always give the same data.
+Store, supplier and product names are in catalog.json.
 Planted defects are listed in docs/planted_defects.md.
 """
 import argparse
 import itertools
+import json
 import os
 import random
 from datetime import date, datetime, time, timedelta, timezone
@@ -23,38 +25,24 @@ QUARTERS_PER_DAY = 56  # 07:00 to 21:00
 PRODUCT_COUNT, SUPPLIER_COUNT = 2000, 80
 MOVEMENT_COLUMNS = "movement_id, store_id, product_id, movement_type, quantity, movement_ts, updated_at"
 
-STORES = [
-    ("Kailash Mart Baneshwor", "Kathmandu", "Supermarket"), ("Kailash Mart Chabahil", "Kathmandu", "Supermarket"),
-    ("Kailash Mart Kalanki", "Kathmandu", "Express"), ("Kailash Mart Balaju", "Kathmandu", "Express"),
-    ("Kailash Mart Budhanilkantha", "Kathmandu", "Hypermarket"), ("Kailash Mart Jawalakhel", "Lalitpur", "Supermarket"),
-    ("Kailash Mart Satdobato", "Lalitpur", "Express"), ("Kailash Mart Imadol", "Lalitpur", "Supermarket"),
-    ("Kailash Mart Suryabinayak", "Bhaktapur", "Supermarket"), ("Kailash Mart Thimi", "Bhaktapur", "Express"),
-    ("Kailash Mart Lakeside", "Pokhara", "Hypermarket"), ("Kailash Mart Mahendrapul", "Pokhara", "Supermarket"),
-]
-ITEMS = {
-    "Staples": ["Basmati Rice", "Wheat Flour", "Red Lentils", "Mustard Oil", "Sugar"],
-    "Snacks": ["Instant Noodles", "Potato Chips", "Biscuits", "Beaten Rice", "Peanuts"],
-    "Beverages": ["Tea Leaves", "Instant Coffee", "Mango Juice", "Drinking Water", "Cola"],
-    "Dairy": ["Milk", "Yoghurt", "Butter", "Paneer", "Ghee"],
-    "Spices": ["Turmeric", "Cumin", "Chilli Powder", "Coriander", "Garam Masala"],
-    "Personal Care": ["Bath Soap", "Shampoo", "Toothpaste", "Hair Oil", "Hand Wash"],
-    "Cleaning": ["Detergent", "Dish Soap", "Floor Cleaner", "Bleach", "Scrub Pads"],
-    "Household": ["Candles", "Light Bulbs", "Matches", "Paper Towels", "Storage Box"],
-}
-BRANDS = ["Himal", "Annapurna", "Sagar", "Everfresh", "Gorkha", "Lumbini", "Mithila", "Koshi", "Terai", "Yeti"]
-SIZES = ["Mini", "Small", "Medium", "Large", "Family"]
+CATALOG = json.loads((Path(__file__).parent / "catalog.json").read_text())
+STORES = CATALOG["stores"]
 
 
 def suppliers(rng):
-    return [(i, f"Supplier {i:02d} Traders", rng.randint(2, 14)) for i in range(1, SUPPLIER_COUNT + 1)]
+    names = itertools.product(CATALOG["supplier_types"], CATALOG["supplier_names"])
+    return [(i, f"{name} {kind}", rng.randint(2, 14)) for i, (kind, name) in enumerate(names, 1)]
 
 
 def products(rng):
-    combos = itertools.product(((c, item) for c, items in ITEMS.items() for item in items), BRANDS, SIZES)
-    return [
-        (i, f"{brand} {item} {size}", category, brand, rng.randint(1, SUPPLIER_COUNT), rng.randint(10, 60))
-        for i, ((category, item), brand, size) in enumerate(combos, 1)
-    ]
+    """Pick PRODUCT_COUNT different brand, item and size combinations out of all the possible ones."""
+    combos = [(category, brand, f"{brand} {item} {size}")
+              for category, c in CATALOG["categories"].items()
+              for item, brand, size in itertools.product(c["items"], CATALOG["brands"], c["sizes"])]
+    # Its own random stream, so editing the catalog does not change the movements and orders.
+    picked = random.Random(f"{SEED}:products").sample(combos, PRODUCT_COUNT)
+    return [(i, name, category, brand, rng.randint(1, SUPPLIER_COUNT), rng.randint(10, 60))
+            for i, (category, brand, name) in enumerate(picked, 1)]
 
 
 def next_quarter(now):
