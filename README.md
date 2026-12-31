@@ -2,7 +2,7 @@
 
 Loads stock and purchasing data from PostgreSQL into Iceberg tables through Bronze, Silver and Gold layers, reproduces the small-file problem, and gives an AI copilot tools to report table health and clean up **only after a person presses Confirm**.
 
-**Status (30 December 2026):** the environment and sample data are ready, and source profiling is in progress. Next is Milestone 1, the initial load: its design is agreed, but it is not built. The load jobs, copilot and dashboard are not built yet.
+**Status (31 December 2026):** the environment and sample data are ready, and source profiling is in progress. The Bronze layer is built and loaded. Next is Silver, then Gold. The copilot and dashboard are not built yet.
 
 The mentor's starter kit has not arrived, so the Docker setup and data generator here are our own, based on the project brief in `docs/`.
 
@@ -37,13 +37,14 @@ Needs Docker with about 6 GB of memory available, and about 10 GB of free disk.
 
 `docker compose stop` pauses the stack and keeps the data. `docker compose down -v` deletes all of it.
 
-## Data layers (planned)
+## Data layers (Bronze is built, the rest is planned)
 
 ```
-pos_db -> lakehouse.bronze -> lakehouse.silver -> lakehouse.retail (Gold)
-          exact copy          cleaned             final tables
-                                 |
-                                 +-> lakehouse.silver.<table>_rejects (rows left out, with the reason)
+pos_db -> lakehouse.stg -> lakehouse.tmp -> lakehouse.retail
+          Bronze           Silver           Gold
+          exact copy       cleaned          final tables
+                              |
+                              +-> lakehouse.tmp.<table>_rejects (rows left out, with the reason)
 
 Every step also writes to lakehouse.logs.etl_log
 ```
@@ -58,6 +59,21 @@ Every step also writes to lakehouse.logs.etl_log
 | **Total in the lakehouse** | **27** |
 
 PostgreSQL is only the source: the pipeline adds no tables to it.
+
+Load Bronze. The first run copies everything; later runs add only new and changed rows:
+
+```bash
+docker compose exec -w /work/jobs jupyter python -m bronze.load_bronze
+```
+
+Bronze adds these control columns:
+
+| Column | Example | Why we need it |
+|---|---|---|
+| `_ingested_at` | `2026-12-31 05:10:29` | When we copied the row |
+| `_source_table` | `pos_db.stock_movements` | Where it came from |
+| `_run_id` | `20261231-051023` | Which run copied it; matches `etl_log` |
+| `_order_updated_at` | `2026-12-29 14:45:00` | Order lines only: shows that a line changed, because lines have no `updated_at` |
 
 Example: sale 101 is sent twice with quantity `+3`, for product 2003, which does not exist.
 

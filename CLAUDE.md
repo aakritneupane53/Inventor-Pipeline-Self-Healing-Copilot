@@ -6,14 +6,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The spec is `docs/Capstone_Project_2_Inventory_Maintenance_Copilot.pdf`; the architecture and rules below come from it and describe the target. Update this section as milestones land.
 
-**Progress (last updated 2026-12-30)**
+**Progress (last updated 2026-12-31)**
 
 - [x] Docker stack, data generator and planted defects. Checked: Iceberg tables on RustFS, data surviving a restart, and seeding 2,000,000 movements.
 - [x] `pos_db` seeded at the small scale and browsed in DBeaver.
 - [ ] Day 1, for the user: run `notebooks/01_profiling.ipynb` and save it with its outputs; read through the code; commit.
 - [x] Milestone 1 design agreed: Bronze, Silver and Gold layers, with reject tables and a load log (27 lakehouse tables). The mentor left this choice to us.
-- [ ] Next: build Milestone 1, `jobs/initial_load.py`. No code is written yet; wait for the user's go-ahead.
-- [ ] Milestones 2 to 7: not started. `jobs/` and `server/` are empty.
+- [x] Bronze built and loaded at `SCALE=1`. Checked: every value matches `pos_db`, and a second run adds no rows, files or log entries.
+- [ ] Next: Silver, one table at a time. Explain each step and wait for the user's go-ahead. Then Gold, then the two runner scripts.
+- [ ] Milestones 2 to 7: not started.
 
 The mentor's starter kit has not arrived. The stack, source schema and generator are our stand-ins, to be adjusted when it does, so keep the PDF's table and column names.
 
@@ -24,7 +25,9 @@ docker compose up -d --wait                                                  # s
 docker compose exec jupyter python data_generator/generate.py --seed-all     # fill pos_db; --reset deletes and refills
 docker compose exec jupyter python data_generator/generate.py --minutes 15   # one micro-batch
 docker compose exec jupyter python data_generator/generate.py --day          # full day + purchase order changes
-docker compose exec jupyter python jobs/<name>.py                            # run a Spark job
+docker compose exec jupyter python jobs/<name>.py                            # run a top-level Spark job
+docker compose exec -w /work/jobs jupyter python -m bronze.load_bronze       # run one layer's job
+docker compose exec -w /work/jobs jupyter python -m pytest -p no:cacheprovider bronze   # Bronze tests, in throwaway tables
 docker compose exec jupyter pytest -p no:cacheprovider data_generator        # tests
 docker compose exec jupyter pytest data_generator/test_generate.py::test_same_seed_gives_same_rows   # one test
 ```
@@ -36,6 +39,7 @@ Never run `docker compose down -v` or `--reset` without asking: both delete data
 - One Spark Connect server (`spark`) does all Spark work. Jupyter and jobs are clients through `SPARK_REMOTE`; never start a second Spark, because Docker has only about 6 GB. RDD and `sparkContext` APIs do not work over Connect.
 - Hosts inside the network: `postgres:5432`, `rustfs:9000`, `iceberg-rest:8181`, `spark:15002`. On the laptop: Jupyter 8888, RustFS console 9001.
 - Postgres reads `PG_USER` and `PG_PASSWORD` only when its volume is first created. Changing them in `.env` later breaks every login.
+- Only one job may write to the lakehouse at a time, tests included. The Iceberg catalog uses SQLite, which allows one writer; a second one fails with "database is locked". The lock can then stay stuck, so every later write fails too, until `iceberg-rest` is restarted (its data is on a volume and survives).
 - RustFS replaces MinIO, whose official images are no longer published.
 - Timestamps are `timestamptz` and Spark runs in UTC. Stores trade 07:00 to 21:00 Nepal time (UTC+5:45).
 - The generator uses simulated time that continues from `max(updated_at)`, so it does not match the real clock.
@@ -53,6 +57,7 @@ React (frontend/) --HTTP--> FastAPI + Claude Agent SDK (backend/) --MCP--> mcp_l
 Other planned folders: `sql/` (DDL, reconciliation), `notebooks/` (evidence), `config/` (health thresholds).
 
 - **Stack:** Spark 3.5 (PySpark), Iceberg, PostgreSQL 16; TypeScript, React, Tailwind, Recharts. Jotai holds interface state, TanStack Query holds server state.
+- **Job layout:** `jobs/common.py` (shared code), `jobs/bronze/` (one job for all 6 tables), `jobs/silver/` (one file per table, clean and reject logic), `jobs/gold/` (one file per dimension and fact). Each layer has one `ddl.sql`. `initial_load.py` and `incremental_load.py` only call the layers in order. Folders keep the layer names; the schemas are `stg` (Bronze) and `tmp` (Silver). Silver tables are permanent despite the schema name; for half-finished work use Spark temporary views.
 - **Jobs:** `initial_load.py`, `incremental_load.py` (watermarked MERGE), `trickle_append.py` (deliberately creates the small-file mess with plain INSERTs; don't "fix" it), `health_check.py` (reads `.snapshots`, `.files`, `.manifests`, times a standard query, appends to `table_health_log`).
 - **MCP tools:** `get_table_health`, `get_health_history`, `plan_maintenance`, `run_maintenance`.
 - **API:** `POST /chat`, `GET /conversations/{id}`, `GET /health/{table}/history`, `POST /plans/{id}/approve`.
@@ -73,10 +78,11 @@ Other planned folders: `sql/` (DDL, reconciliation), `notebooks/` (evidence), `c
 
 **Data:**
 - Three layers, each reading only the one before it:
-  - `lakehouse.bronze`: the 6 source tables exactly as received, plus `_ingested_at`.
-  - `lakehouse.silver`: the same 6 tables cleaned (duplicates removed, signs fixed). It keeps unknown product IDs as sent.
-  - `lakehouse.silver.<table>_rejects`: one per Silver table (6). Holds each row left out of Silver, as received, plus `reject_reason` and `_rejected_at`.
-  - `lakehouse.retail` (Gold): the spec's 7 tables plus `etl_watermark`, with the spec's exact names. Unknown products get `product_key = -1`.
+  - `lakehouse.stg` (Bronze): the 6 source tables exactly as received, plus `_ingested_at`, `_source_table` and `_run_id`. Order lines also get `_order_updated_at`, because they have no `updated_at` of their own.
+    Bronze continues from the newest `updated_at` it already holds, not from `etl_watermark`, so a failed Silver or Gold run does not make it copy rows twice. Stores, suppliers and products are compared with Bronze instead.
+  - `lakehouse.tmp` (Silver): the same 6 tables cleaned (duplicates removed, signs fixed). It keeps unknown product IDs as sent.
+  - `lakehouse.tmp.<table>_rejects`: one per Silver table (6). Holds each row left out of Silver, as received, plus `reject_reason` and `_rejected_at`.
+  - `lakehouse.retail` (Gold): the spec's 7 tables plus `etl_watermark`, with the spec's exact names. Unknown products get `product_key = -1`. The load time column is `_loaded_at`, the name the spec uses.
 - Reject: older copies of a duplicate, a missing key or required value, an unknown movement type, a store or supplier that does not exist, an order line without its header. Do not reject wrong signs (Silver fixes them) or unknown products (Gold maps them to `-1`), because that would change stock totals.
 - For every table and batch: Bronze rows = Silver-accepted rows + rejected rows.
 - `lakehouse.logs.etl_log` is append-only: one row per table per step (`source_to_bronze`, `bronze_to_silver`, `silver_to_gold`) with run_id, step, table_name, started_at, finished_at, rows_read, rows_written, rows_rejected, rows_fixed, status and error_message. A failed step is logged as FAILED. A run with no new data prints a message and writes no log row, so it creates no files.
