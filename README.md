@@ -1,63 +1,59 @@
 # Kailash Mart: Self-Healing Inventory Pipeline and Maintenance Copilot
 
-Loads stock and purchasing data from PostgreSQL into Iceberg tables through Bronze, Silver and Gold layers, reproduces the small-file problem, and gives an AI copilot tools to report table health and clean up **only after a person presses Confirm**.
+Loads stock and purchasing data from PostgreSQL into Iceberg tables through Bronze, Silver and Gold layers. It then reproduces the small-file problem, and gives an AI copilot tools to report table health and clean up **only after a person presses Confirm**.
 
-**Status (30 December 2026):** the environment and sample data are ready, and source profiling is in progress. Next is Milestone 1, the initial load: its design is agreed, but it is not built. The load jobs, copilot and dashboard are not built yet.
-
-The mentor's starter kit has not arrived, so the Docker setup and data generator here are our own, based on the project brief in `docs/`.
+**Status:** the environment, data generator and Bronze load are built and tested. Silver, Gold, the copilot and the dashboard are not built yet.
 
 ## Setup
 
-Needs Docker with about 6 GB of memory available, and about 10 GB of free disk.
+You need Docker (about 6 GB of memory, 10 GB of disk) and [just](https://github.com/casey/just) (Ubuntu: `sudo apt install just`).
 
-1. Create your settings file and fill in every value except `SCALE` and `ANTHROPIC_API_KEY`. The S3 secret key needs at least 8 characters.
+1. Run `cp .env.example .env` and fill in every value except `SCALE` and `ANTHROPIC_API_KEY`. The S3 secret key needs at least 8 characters. Set the PostgreSQL user and password before the first start: changing them later breaks the login.
+2. Start everything, fill the source database, and load Bronze:
    ```bash
-   cp .env.example .env
+   just up
+   just seed
+   just bronze
    ```
-2. Start everything and wait until it is healthy. The first run downloads and builds images.
-   ```bash
-   docker compose up -d --wait
-   ```
-3. Fill the source database with 12 months of data.
-   ```bash
-   docker compose exec jupyter python data_generator/generate.py --seed-all
-   ```
-4. Open Jupyter and run `notebooks/01_profiling.ipynb`.
+3. Run `just bronze` again. Every table should say `no new rows`.
+4. Open Jupyter and run `notebooks/01_profiling.ipynb` to see the source data and its defects.
+
+`SCALE=0.1` gives about 200,000 movements, `SCALE=1` gives 2,000,000.
 
 | What | Address |
 |---|---|
 | Jupyter (log in with `JUPYTER_TOKEN`) | http://127.0.0.1:8888 |
 | RustFS console (log in with the S3 keys) | http://127.0.0.1:9001/rustfs/console/ |
-| Spark Connect | `sc://127.0.0.1:15002` |
 | PostgreSQL, database `pos_db` | `127.0.0.1:5432` |
 
-**Set `PG_USER` and `PG_PASSWORD` before the first start.** Postgres saves them when its database is created, so changing `.env` later breaks the login.
+## Commands
 
-**DBeaver says `invalid value for parameter "TimeZone": "Asia/Katmandu"`?** Add `-Duser.timezone=Asia/Kathmandu` as the last line of `dbeaver.ini` and restart it.
+| Command | What it does |
+|---|---|
+| `just up` / `just stop` | Starts or stops everything, keeps the data |
+| `just ps` | Shows which services are running |
+| `just seed` | Fills the empty source database with 12 months of data |
+| `just reseed` | **Deletes all source data** and fills it again. Asks first. |
+| `just minutes 15` | Adds a small batch of movements |
+| `just day` | Adds a trading day, plus changes to orders, stores, suppliers and products |
+| `just bronze` | Loads new and changed rows into Bronze. Run only one load at a time. |
+| `just log` | Shows how many rows each load added |
+| `just test` | Runs all tests |
+| `just restart-catalog` | Fixes `database is locked`, keeps the data |
 
-`docker compose stop` pauses the stack and keeps the data. `docker compose down -v` deletes all of it.
+`docker compose down -v` deletes all data.
 
-## Data layers (planned)
+Containers, networking, folders and common problems: [docs/setup.md](docs/setup.md).
+
+## Data layers
 
 ```
-pos_db -> lakehouse.bronze -> lakehouse.silver -> lakehouse.retail (Gold)
-          exact copy          cleaned             final tables
-                                 |
-                                 +-> lakehouse.silver.<table>_rejects (rows left out, with the reason)
-
-Every step also writes to lakehouse.logs.etl_log
+pos_db -> lakehouse.stg -> lakehouse.tmp -> lakehouse.retail
+          Bronze           Silver           Gold
+          exact copy       cleaned          final tables
 ```
 
-| Group | Tables |
-|---|---:|
-| Bronze | 6 |
-| Silver | 6 |
-| Rejects, one per Silver table | 6 |
-| Gold, including `etl_watermark` | 8 |
-| Load log | 1 |
-| **Total in the lakehouse** | **27** |
-
-PostgreSQL is only the source: the pipeline adds no tables to it.
+Rows left out of Silver go to `lakehouse.tmp.<table>_rejects` with the reason. Every step writes to `lakehouse.logs.etl_log`. For every load of a table, Bronze rows = Silver rows + rejected rows.
 
 Example: sale 101 is sent twice with quantity `+3`, for product 2003, which does not exist.
 
@@ -68,40 +64,56 @@ Example: sale 101 is sent twice with quantity `+3`, for product 2003, which does
 | Rejects | 1 row, `+3`, reason `duplicate` |
 | Gold | 1 row, `-3`, product key `-1` ("Unknown") |
 
-Wrong signs are fixed, not rejected, and unknown products are kept, so that no stock goes missing. For every table, Bronze rows = Silver rows + rejected rows.
+## Key decisions
 
-`etl_log` gets one row per table per step. Example, using our test data:
+| Decision | Why |
+|---|---|
+| Bronze copies every row as it is, plus 4 control columns | We can always show what the source sent, and rebuild the later layers from it |
+| Bronze stores every source column as text | It accepts any value, so a wrong type never stops the load. Silver converts the types. |
+| A rerun adds nothing | If there are no new rows, the job stops before writing |
+| All SQL is in `.sql` files with real table names | Easy to read: SQL holds the logic, Python only runs it |
+| Wrong signs are fixed and unknown products kept, not rejected | Those sales really happened, so dropping them would make stock totals wrong |
+| The catalog uses one SQLite connection | With the default of two, loads failed with `database is locked` |
 
-| step | table_name | rows_read | rows_written | rows_rejected | rows_fixed | status |
-|---|---|---:|---:|---:|---:|---|
-| bronze_to_silver | stock_movements | 215,975 | 215,243 | 732 | 427 | SUCCESS |
+**How Bronze handles each case:**
 
-The brief asks only for the final tables. We add the rest to keep a raw copy, show each defect before and after its fix, and rebuild Gold without rereading PostgreSQL. The cost is more tables, more writes and more small files. The copilot maintains only the two Gold fact tables.
+| Case | What happens |
+|---|---|
+| New row | Added |
+| Changed row, any column | Added as a new version, the old one is kept |
+| Changed movement, `updated_at` not changed | The source sets `updated_at` itself, so it is picked up |
+| Same row sent twice | Both kept, Silver removes one |
+| Empty ID or value | Kept |
+| Load runs again, nothing new | Nothing is written |
+| Load fails halfway | Logged as FAILED. Run it again. |
+| Row deleted from the source | **Not detected** (known limitation) |
 
-## Adding source data
+Movements (2 million rows) are read from the newest `updated_at` in Bronze onwards. The other tables are small, so every column is compared.
 
-```bash
-docker compose exec jupyter python data_generator/generate.py --minutes 15   # one small batch of movements
-docker compose exec jupyter python data_generator/generate.py --day          # a trading day, plus purchase order changes
-```
+How it works in detail: [docs/bronze-ingestion.md](docs/bronze-ingestion.md). Reasons and costs: [docs/decisions.md](docs/decisions.md).
 
-Each batch continues from where the data ends, during opening hours (07:00 to 21:00 Nepal time). The seed is fixed, so the same commands give the same data.
+## Defects and how they are handled
 
-`SCALE=0.1` gives about 200,000 movements. For the full 2,000,000, set `SCALE=1`, run `docker compose up -d`, then seed again with `--seed-all --reset`. **`--reset` deletes the existing source data.**
+Bronze copies mistakes as they are. Silver and Gold will fix or reject them.
 
-## Reading Iceberg manifest files
+| # | Defect | Handled in | How |
+|---|---|---|---|
+| 1 | Duplicate records | Silver | Keep the newest per ID, reject the others |
+| 2 | Missing ID or required value | Silver | Reject |
+| 3 | Arrives late or changes later | Bronze (built) | Movements: load by arrival time (`updated_at`), not sale time. Other tables: compare every column. |
+| 4 | Store or supplier does not exist | Silver | Reject |
+| 5 | Product does not exist | Gold | Keep, link to the "Unknown" product (`-1`) |
+| 6 | Order line without its order | Silver | Reject |
+| 7 | Unknown movement type | Silver | Reject |
+| 8 | Wrong sign (a sale of `+3`) | Silver | Change to `-3` and count the fix in `etl_log` |
+| 9 | Row edited in the source, `updated_at` not changed | Source and Bronze (built) | Movements: the source sets `updated_at` itself. Other tables: compare every column. |
 
-```bash
-curl -fL -o tools/avro-tools.jar https://repo1.maven.org/maven2/org/apache/avro/avro-tools/1.12.0/avro-tools-1.12.0.jar
-docker compose exec spark java -jar /opt/tools/avro-tools.jar tojson <file.avro>
-```
+**Known limitation:** rows deleted from the source stay in Bronze, with nothing to show that they were deleted.
+
+Examples, other limits and possible fixes: [docs/defects_and_handling.md](docs/defects_and_handling.md).
 
 ## Tech stack
 
-Spark 3.5.8 (one shared Spark Connect server), Iceberg 1.10.1 with its REST catalog, RustFS 1.0.7, PostgreSQL 16, Python 3.11 with packages locked by uv (`docker/jupyter/uv.lock`).
+Spark 3.5.8, Iceberg 1.10.1 with its REST catalog, RustFS 1.0.7, PostgreSQL 16, Python 3.11 (packages locked with uv).
 
-RustFS replaces the MinIO named in the brief, because MinIO's official images are no longer published. Both use the S3 protocol and the same ports.
-
-## Planted defects
-
-Our own test data contains 6 deliberate defects. See [docs/planted_defects.md](docs/planted_defects.md).
+RustFS replaces the MinIO named in the brief, because MinIO's official images are no longer published. Both use the S3 protocol.

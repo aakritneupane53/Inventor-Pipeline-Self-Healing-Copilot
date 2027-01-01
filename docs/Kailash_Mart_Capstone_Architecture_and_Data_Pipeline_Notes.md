@@ -379,6 +379,7 @@ Bronze is the raw landing layer.
 Typical work:
 
 - Read PostgreSQL source tables through JDBC.
+- Store every source column as text, so that any value is accepted. Silver applies the real types.
 - Preserve source records, including duplicates and suspicious values, so they can be investigated later.
 - Add the ingestion time.
 - Append each extracted batch to the matching Bronze Iceberg table.
@@ -392,7 +393,7 @@ Table names:
 - `purchase_orders`
 - `purchase_order_lines`
 
-We add one metadata column, `_ingested_at`. Every row in a run gets the same value, so it also identifies the batch.
+We add control columns: `_ingested_at` (when), `_source_table` (from where), `_row_number` (position in its run, to tell identical copies apart) and `_run_id` (which run). There is no source file name, because the source is a database table, not a file.
 
 ### 8.2 Silver — clean and validate
 
@@ -411,7 +412,7 @@ Example concept:
 
 ```python
 bronze_df = spark.table(
-    "lakehouse.bronze.stock_movements"
+    "lakehouse.stg.stock_movements"
 )
 
 valid_df = bronze_df.filter("quantity IS NOT NULL")
@@ -458,13 +459,13 @@ It records the run ID, step, table, start and end time, rows read, written, reje
 The project brief specifies the seven final tables in `lakehouse.retail`; it does **not** explicitly require Bronze and Silver namespaces. Therefore:
 
 - Keep the required Gold/final outputs in `lakehouse.retail`.
-- Add `lakehouse.bronze` and `lakehouse.silver` as our own enhancement.
+- Add `lakehouse.stg` (Bronze) and `lakehouse.tmp` (Silver) as our own enhancement. Both hold permanent tables.
 - Do not rename or replace the required final tables.
 
 Layout:
 
 ```text
-lakehouse.bronze
+lakehouse.stg
     stores
     suppliers
     products
@@ -472,7 +473,7 @@ lakehouse.bronze
     purchase_orders
     purchase_order_lines
 
-lakehouse.silver
+lakehouse.tmp
     stores
     suppliers
     products
@@ -565,16 +566,16 @@ There are two separate ideas:
 - **Pipeline execution/orchestration:** which jobs run, and in what order.
 - **Scheduling:** when the pipeline starts.
 
-We use one job file with one function per layer. An alternative, shown here only as an example, is a Python controller that runs separate jobs in sequence:
+We use one folder per layer, and `initial_load.py` and `incremental_load.py` run the layers in order. The general idea is a Python controller that runs separate jobs in sequence:
 
 ```text
-run_pipeline.py
+initial_load.py
     |
-    +--> postgres_to_bronze.py
+    +--> bronze/load_bronze.py
     |
-    +--> bronze_to_silver.py
+    +--> silver/  (one file per table)
     |
-    +--> silver_to_gold.py
+    +--> gold/    (one file per dimension and fact)
 ```
 
 Illustrative Python pattern:
@@ -743,13 +744,16 @@ kailash-inventory/
 ├── README.md
 │
 ├── jobs/
-│   ├── initial_load.py        (one function per layer)
+│   ├── utils/                 (common.py: shared code; log_sql/: the load log)
+│   ├── bronze/                (one job for all 6 tables; queries in bronze/sql/)
+│   ├── silver/                (one file per table; queries in silver/sql/)
+│   ├── gold/                  (one file per dimension and fact; queries in gold/sql/)
+│   ├── initial_load.py        (runs the layers in order)
 │   ├── incremental_load.py
 │   ├── trickle_append.py
 │   └── health_check.py
 │
 ├── sql/
-│   ├── create_tables.sql
 │   └── reconciliation.sql
 │
 ├── notebooks/
@@ -819,7 +823,7 @@ Keep secrets in `.env`, ensure `.env` is ignored by Git, and never commit API ke
 - Add Bronze, Silver and Gold Iceberg layers.
 - Add one reject table per Silver table, and one load log shared by all steps.
 - Keep the assignment's required final tables in `lakehouse.retail`.
-- Use one job file with one function per layer, so the order is fixed in the code and no separate controller is needed.
+- Use one folder per layer in `jobs/`, with one file per Silver and Gold table. Short runner scripts fix the order.
 - Optionally use Windows Task Scheduler or cron to start the job.
 
 ### What must be confirmed when the starter kit arrives
