@@ -6,14 +6,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The spec is `docs/Capstone_Project_2_Inventory_Maintenance_Copilot.pdf`; the architecture and rules below come from it and describe the target. Update this section as milestones land.
 
-**Progress (last updated 2026-12-31)**
+**Progress (last updated 2027-01-01)**
 
 - [x] Docker stack, data generator and planted defects. Checked: Iceberg tables on RustFS, data surviving a restart, and seeding 2,000,000 movements.
-- [x] `pos_db` seeded at the small scale and browsed in DBeaver.
-- [ ] Day 1, for the user: run `notebooks/01_profiling.ipynb` and save it with its outputs; read through the code; commit.
+- [x] `pos_db` seeded at `SCALE=1` (2,007,084 movements, 16 categories, 40 brands) and browsed in DBeaver.
+- [x] Day 1: the user ran `notebooks/01_profiling.ipynb` (now Spark SQL) and committed on `feature/data-ingestion`.
 - [x] Milestone 1 design agreed: Bronze, Silver and Gold layers, with reject tables and a load log (27 lakehouse tables). The mentor left this choice to us.
-- [x] Bronze built and loaded at `SCALE=1`. Checked: every value matches `pos_db`, and a second run adds no rows, files or log entries.
-- [ ] Next: Silver, one table at a time. Explain each step and wait for the user's go-ahead. Then Gold, then the two runner scripts.
+- [x] Bronze code: `jobs/bronze/load_bronze.py`, one function per table, with its queries in `jobs/bronze/sql/`. Tested in a temporary catalog: every value matches `pos_db`, a second run adds nothing, and a failed run recovers.
+- [x] Bronze loaded into `lakehouse.stg` on 2027-01-01. All 6 tables match `pos_db`, a second run adds nothing, and the old `lakehouse.bronze` schema is deleted. `etl_log` keeps both loads: 2026-12-31 into the old schema, 2027-01-01 into `stg`.
+- [x] Cleanups before Silver, done 2027-01-01: removed `session.txt`, the empty `server/` folder and a leftover `test_stg` file in RustFS. Ask whether the user wants any more.
+- [ ] Open question for the user: Gold schema name. They suggested `tgt`; we recommended keeping `retail`, because the spec requires it.
+- [ ] Offered, not agreed: `notebooks/02_bronze_check.ipynb`, SQL checks on the `stg` tables. The load job itself stays a `.py`.
+- [ ] Then: Silver, one table at a time, starting with `stock_movements`. Explain each step and wait for the user's go-ahead. Then Gold, then the two runner scripts.
 - [ ] Milestones 2 to 7: not started.
 
 The mentor's starter kit has not arrived. The stack, source schema and generator are our stand-ins, to be adjusted when it does, so keep the PDF's table and column names.
@@ -54,10 +58,10 @@ PostgreSQL pos_db --JDBC--> Spark jobs (jobs/) --> Iceberg bronze -> silver -> r
 React (frontend/) --HTTP--> FastAPI + Claude Agent SDK (backend/) --MCP--> mcp_lakehouse/
 ```
 
-Other planned folders: `sql/` (DDL, reconciliation), `notebooks/` (evidence), `config/` (health thresholds).
+Other planned folders: `sql/` (reconciliation queries), `notebooks/` (evidence), `config/` (health thresholds).
 
 - **Stack:** Spark 3.5 (PySpark), Iceberg, PostgreSQL 16; TypeScript, React, Tailwind, Recharts. Jotai holds interface state, TanStack Query holds server state.
-- **Job layout:** `jobs/common.py` (shared code), `jobs/bronze/` (one job for all 6 tables), `jobs/silver/` (one file per table, clean and reject logic), `jobs/gold/` (one file per dimension and fact). Each layer has one `ddl.sql`. `initial_load.py` and `incremental_load.py` only call the layers in order. Folders keep the layer names; the schemas are `stg` (Bronze) and `tmp` (Silver). Silver tables are permanent despite the schema name; for half-finished work use Spark temporary views.
+- **Job layout:** `jobs/common.py` (shared code), `jobs/bronze/` (one job for all 6 tables), `jobs/silver/` (one file per table, clean and reject logic), `jobs/gold/` (one file per dimension and fact). SQL lives in `.sql` files, not in the Python: each layer has a `sql/` folder (`jobs/bronze/sql/`, with `01_ddl.sql` and the queries), and `jobs/sql/` holds what all layers share. Python reads them with `common.read_sql`, which fills in placeholders such as `{table}`. A query file holds one statement and no closing `;`. Files are numbered in run order (`02_stores_source.sql`): DDL, then each table in load order, then the steps shared by every table. Adding a file in the middle means renumbering the later ones and their names in the Python. `initial_load.py` and `incremental_load.py` only call the layers in order. Folders keep the layer names; the schemas are `stg` (Bronze) and `tmp` (Silver). Silver tables are permanent despite the schema name; for half-finished work use Spark temporary views.
 - **Jobs:** `initial_load.py`, `incremental_load.py` (watermarked MERGE), `trickle_append.py` (deliberately creates the small-file mess with plain INSERTs; don't "fix" it), `health_check.py` (reads `.snapshots`, `.files`, `.manifests`, times a standard query, appends to `table_health_log`).
 - **MCP tools:** `get_table_health`, `get_health_history`, `plan_maintenance`, `run_maintenance`.
 - **API:** `POST /chat`, `GET /conversations/{id}`, `GET /health/{table}/history`, `POST /plans/{id}/approve`.

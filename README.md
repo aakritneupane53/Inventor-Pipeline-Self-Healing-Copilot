@@ -2,7 +2,7 @@
 
 Loads stock and purchasing data from PostgreSQL into Iceberg tables through Bronze, Silver and Gold layers, reproduces the small-file problem, and gives an AI copilot tools to report table health and clean up **only after a person presses Confirm**.
 
-**Status (31 December 2026):** the environment and sample data are ready, and source profiling is in progress. The Bronze layer is built and loaded. Next is Silver, then Gold. The copilot and dashboard are not built yet.
+**Status (1 January 2027):** the environment, sample data and source profiling are ready. The Bronze layer is built, tested and loaded into `stg`. Next is Silver, then Gold. The copilot and dashboard are not built yet.
 
 The mentor's starter kit has not arrived, so the Docker setup and data generator here are our own, based on the project brief in `docs/`.
 
@@ -65,6 +65,8 @@ Load Bronze. The first run copies everything; later runs add only new and change
 ```bash
 docker compose exec -w /work/jobs jupyter python -m bronze.load_bronze
 ```
+
+Run only one job or test at a time: the Iceberg catalog allows one writer. If a job fails with `database is locked` or `CommitStateUnknownException`, run `docker compose restart iceberg-rest`, which keeps the data. Then check what was saved before you run the job again.
 
 Bronze adds these control columns:
 

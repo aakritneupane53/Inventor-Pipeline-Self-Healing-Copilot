@@ -1,2 +1,0 @@
-Resume this session with:
-claude --resume 14b8b336-53a1-4888-8468-feabd2fe2cb7

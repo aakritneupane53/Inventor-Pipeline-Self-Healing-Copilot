@@ -568,13 +568,13 @@ There are two separate ideas:
 We use one folder per layer, and `initial_load.py` and `incremental_load.py` run the layers in order. The general idea is a Python controller that runs separate jobs in sequence:
 
 ```text
-run_pipeline.py
+initial_load.py
     |
-    +--> postgres_to_bronze.py
+    +--> bronze/load_bronze.py
     |
-    +--> bronze_to_silver.py
+    +--> silver/  (one file per table)
     |
-    +--> silver_to_gold.py
+    +--> gold/    (one file per dimension and fact)
 ```
 
 Illustrative Python pattern:
@@ -744,16 +744,16 @@ kailash-inventory/
 │
 ├── jobs/
 │   ├── common.py              (shared code)
-│   ├── bronze/                (ddl.sql, one job for all 6 tables)
-│   ├── silver/                (ddl.sql, one file per table)
-│   ├── gold/                  (ddl.sql, one file per dimension and fact)
+│   ├── sql/                   (queries shared by all layers)
+│   ├── bronze/                (one job for all 6 tables; queries in bronze/sql/)
+│   ├── silver/                (one file per table; queries in silver/sql/)
+│   ├── gold/                  (one file per dimension and fact; queries in gold/sql/)
 │   ├── initial_load.py        (runs the layers in order)
 │   ├── incremental_load.py
 │   ├── trickle_append.py
 │   └── health_check.py
 │
 ├── sql/
-│   ├── create_tables.sql
 │   └── reconciliation.sql
 │
 ├── notebooks/

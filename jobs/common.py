@@ -1,8 +1,13 @@
-"""Shared by all jobs: read from Postgres, run DDL files, write the load log."""
+"""Shared by all jobs: read .sql files, read from Postgres, run DDL files, write the load log."""
 import os
+from pathlib import Path
 
-LOG = "lakehouse.logs.etl_log"
 POS_DB = "jdbc:postgresql://postgres:5432/pos_db"
+
+
+def read_sql(path, **values):
+    """Return the query in a .sql file, with placeholders such as {table} filled in."""
+    return Path(path).read_text().format(**values)
 
 
 def read_source(spark, query):
@@ -24,9 +29,4 @@ def run_ddl(spark, text):
 
 def write_log(spark, **row):
     """Add one row to etl_log. Values are passed as parameters, so quotes in an error message are safe."""
-    spark.sql(f"""
-        INSERT INTO {LOG}
-        SELECT :run_id, :step, :table_name, :started_at, current_timestamp(), CAST(:rows_read AS BIGINT),
-               CAST(:rows_written AS BIGINT), CAST(:rows_rejected AS BIGINT), CAST(:rows_fixed AS BIGINT),
-               :status, CAST(:error_message AS STRING)
-    """, args=row)
+    spark.sql(read_sql(Path(__file__).parent / "sql/01_insert_etl_log.sql"), args=row)

@@ -54,7 +54,7 @@ def db(monkeypatch):
     drop_all()
     with connect("postgres") as admin:
         admin.execute("CREATE DATABASE test_stg")
-    common.run_ddl(spark, Path(load_bronze.__file__).with_name("ddl.sql").read_text())
+    common.run_ddl(spark, common.read_sql(load_bronze.SQL / "01_ddl.sql"))
     with connect("test_stg") as conn:
         conn.execute(SCHEMA.read_text())
         conn.execute(ROWS)
