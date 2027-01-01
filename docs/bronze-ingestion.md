@@ -5,6 +5,7 @@ How rows get from PostgreSQL (`pos_db`) to the Bronze tables (`lakehouse.stg`). 
 | | |
 |---|---|
 | **Goal** | Copy every source row exactly as it is, mistakes included |
+| **Types** | Every source column is stored as text (`STRING`). Only the control columns have other types. |
 | **Not its job** | Fixing, rejecting or removing duplicates. Silver does that. |
 | **Run it** | `just bronze` (one load at a time) |
 | **Check it** | `just log`, `just test-bronze`, `notebooks/bronze/` (one notebook per table, on the real data) and `notebooks/logs/01_etl_log.ipynb` |
@@ -24,7 +25,7 @@ How rows get from PostgreSQL (`pos_db`) to the Bronze tables (`lakehouse.stg`). 
 
 | Step | Who | What happens |
 |---|---|---|
-| 1 | SQL | Finds the new and changed rows (`new_<table>`, a temporary view) |
+| 1 | SQL | Turns every source column into text, then finds the new and changed rows (`new_<table>`, a temporary view) |
 | 2 | SQL | Counts them |
 | 3 | Python | **Nothing new? Stops here and writes nothing.** |
 | 4 | SQL | Inserts them with the control columns |
@@ -46,12 +47,12 @@ SELECT ... FROM pos_db.public.stock_movements
 WHERE updated_at >= (newest updated_at in Bronze) OR updated_at IS NULL
 EXCEPT ALL
 SELECT ... FROM lakehouse.stg.stock_movements
-WHERE updated_at >= (newest updated_at in Bronze) OR updated_at IS NULL
+WHERE CAST(updated_at AS TIMESTAMP) >= (newest updated_at in Bronze) OR updated_at IS NULL
 ```
 
 **The other tables**, shortened:
 ```sql
-SELECT s.store_id FROM pos_db.public.stores s
+SELECT s.store_id FROM source_as_text s          -- pos_db.public.stores, every column as text
 LEFT ANTI JOIN latest_in_bronze b
    ON s.store_id <=> b.store_id AND s.city <=> b.city AND ...every other column
 ```
@@ -63,6 +64,18 @@ Then all source rows with those IDs are added as the new version.
 | `EXCEPT ALL` and not `EXCEPT` | It counts copies: 2 in the source - 2 in Bronze = 0 to add. Plain `EXCEPT` would lose real duplicates. |
 | `<=>` and not `=` | `=` never matches two empty values, so those rows would be added on every run |
 | Newest time **from Bronze** | The newest time in the source would skip everything that arrived since the last load |
+
+## Why everything is text
+
+| Source value | In Bronze | In Silver (planned) |
+|---|---|---|
+| `-3` (int) | `"-3"` | `-3` (int) |
+| `2026-01-01 08:00:00.123456+00` | `"2026-01-01 08:00:00.123456"` (UTC) | timestamp |
+| `9.50` (numeric) | `"9.50"` | decimal |
+| `three`, if a source ever sends it | `"three"` | Rejected |
+
+- Bronze can store any value, so a wrong type never stops the load. Silver converts the types and rejects what does not fit.
+- Text sorts differently: `"10"` comes before `"9"`. Convert a column before sorting or comparing it. The movements query does this with `CAST(updated_at AS TIMESTAMP)`.
 
 ## Running it again (idempotency)
 
@@ -105,7 +118,9 @@ All known limits are in [defects_and_handling.md](defects_and_handling.md#how-br
 | `_run_id` | `20270101-093047` | Which run copied it. Same as in `etl_log`. |
 | `_row_number` | `1` | Position in the run, so identical copies can be told apart |
 
-## Results on the real tables (`SCALE=1`)
+## Results at full size (`SCALE=1`)
+
+From a full run on a separate test database. The generator always creates the same data, so your numbers should match.
 
 | Table | First load | After `just day` | Old versions kept | Missing rows |
 |---|---:|---:|---:|---:|
@@ -116,7 +131,7 @@ All known limits are in [defects_and_handling.md](defects_and_handling.md#how-br
 | purchase_orders | 30,047 | +184 | 99 | 0 |
 | purchase_order_lines | 255,214 | +1,512 | 809 | 0 |
 
-A rerun after the first load added 0 rows. In temporary tables, the first load took 58 seconds and a rerun 9 seconds.
+A rerun added 0 rows, both after the first load and after the new day. All 6 tables have only text in their source columns, and turning the text back into real types gave exactly the source values. The first load took 73 seconds, a rerun about 10 seconds.
 
 ## Check it yourself
 
@@ -144,7 +159,7 @@ spark.sql("""
 ## Adding a new source table
 
 1. Add its `CREATE TABLE` to `01_ddl.sql`.
-2. Copy `02_stores.sql` to `08_<table>.sql`. Change the table, the columns and the ID.
+2. Copy `02_stores.sql` to `08_<table>.sql`. Change the table, the columns and the ID. Every source column is `STRING`.
 3. Add one `load(...)` line in `load_all`.
 4. Add it to `TABLES` and `ROWS` in the tests, and update the expected counts.
 
@@ -152,6 +167,7 @@ Do not use `;` inside SQL comments: the file is split at each `;`.
 
 ## What Silver needs to know
 
+- **Every source column is text.** Convert it first, and reject values that do not fit (`try_cast` gives NULL for them). Times are in UTC.
 - Bronze holds **every version** of a row. Use only the latest version of each ID.
 - Duplicates from the same load have the same `_run_id` and different `_row_number`. A second copy of a movement can also arrive in a later load.
 - Stores, suppliers, products and order lines have no `updated_at`. For them, the latest `_ingested_at` is the newest version.

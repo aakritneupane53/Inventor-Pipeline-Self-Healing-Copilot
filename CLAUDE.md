@@ -14,8 +14,8 @@ The spec is `docs/Capstone_Project_2_Inventory_Maintenance_Copilot.pdf`; the arc
 - [x] Milestone 1 design agreed: Bronze, Silver and Gold layers, with reject tables and a load log (27 lakehouse tables). The mentor left this choice to us.
 - [x] Cleanups before Silver, done 2027-01-01: shared code moved to `jobs/utils/`, `justfile` added, README shortened.
 - [x] Bronze built, last rewritten 2027-01-01: one static `.sql` file per table, every source row kept as it is. Tests pass, and a full-size load in throwaway tables matched the source, with a rerun adding nothing.
-- [x] First real load on 2027-01-01 (`SCALE=1`, 2,007,215 movements): all 6 `stg` tables matched `pos_db`, and a rerun added nothing.
-- [x] First real incremental load on 2027-01-01, after one `just day`: only new and changed rows were added (5,446 movements, 184 orders, 1,512 lines, 5 products, 1 store, 1 supplier), and no source row is missing from Bronze. Old versions of changed rows are kept. **Bronze is complete.**
+- [x] Bronze changed to text-only source columns on 2027-01-01 (the user's rule). Tested at full size on a separate test database and schemas: first load, reruns, edits and a new day. All values matched the source. **The Bronze code is complete.**
+- [x] On 2027-01-01 the user emptied everything and filled it again with `just seed`, `just bronze`, `just day`, `just bronze`. Checked: all source columns are strings and no source row is missing. The user fills the real tables themselves; do not seed or load them for them.
 - [ ] **Resume here:** settle the open questions below with the user, then explain the plan for Silver's `stock_movements` and wait for the go-ahead.
 - [ ] Open questions for Silver and Gold: (1) SCD2 (one row per version) or one row per store, supplier and product? The user wants SCD2; the brief says one row, so they may ask the mentor. SCD2 needs real change dates, so `updated_at` on those three source tables. (2) Which row to keep when one ID comes twice in the same load with different values. Suggested: the last good version, or the first row if there is none, and reject the rest.
 - [x] Catalog lock fixed on 2027-01-01 with `CATALOG_CLIENTS: "1"` (cause and evidence in `docs/decisions.md`).
@@ -110,7 +110,7 @@ Other planned folders: `sql/` (reconciliation queries), `notebooks/` (evidence),
 
 **Data:**
 - Three layers, each reading only the one before it:
-  - `lakehouse.stg` (Bronze): the 6 source tables exactly as received, plus `_ingested_at`, `_source_table`, `_row_number` and `_run_id`. Nothing is fixed or rejected here. Silver joins order lines to their orders.
+  - `lakehouse.stg` (Bronze): the 6 source tables exactly as received, with **every source column stored as `STRING`** (the user's rule; SQL uses `CAST(... AS STRING)`), plus `_ingested_at`, `_source_table`, `_row_number` and `_run_id`. Nothing is fixed or rejected here. Silver converts the types and joins order lines to their orders.
     Bronze continues from the newest `updated_at` it already holds, not from `etl_watermark`, so a failed Silver or Gold run does not make it copy rows twice. Movements: read from the newest time on (or with no time), then `EXCEPT ALL` what Bronze has. The other 5 tables: read whole, then anti join on all columns against the latest version in Bronze. In the source, a trigger sets `updated_at` on movements and orders when an update does not.
     Known limits: a movement that appears later with an `updated_at` older than the newest loaded is missed. In the other 5 tables, an identical second copy that appears in a later run is not recorded, and a new row without an ID makes all rows without an ID be copied again. Deleted rows are not recorded in any table.
   - `lakehouse.tmp` (Silver): the same 6 tables cleaned (duplicates removed, signs fixed). It keeps unknown product IDs as sent.

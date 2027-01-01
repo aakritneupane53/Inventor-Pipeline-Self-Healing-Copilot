@@ -379,6 +379,7 @@ Bronze is the raw landing layer.
 Typical work:
 
 - Read PostgreSQL source tables through JDBC.
+- Store every source column as text, so that any value is accepted. Silver applies the real types.
 - Preserve source records, including duplicates and suspicious values, so they can be investigated later.
 - Add the ingestion time.
 - Append each extracted batch to the matching Bronze Iceberg table.

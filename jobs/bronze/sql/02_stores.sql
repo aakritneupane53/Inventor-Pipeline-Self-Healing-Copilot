@@ -1,10 +1,17 @@
 -- Copies new and changed rows from pos_db.public.stores (Postgres) to lakehouse.stg.stores (Bronze).
 
--- 1. Find the rows to add. There is no updated_at, so compare with the latest version in Bronze.
+-- 1. Turn every source column into text, then find the rows to add. There is no updated_at, so compare with the latest version in Bronze.
 --    If any row of a store_id is new or different, take all source rows with that store_id.
 --    <=> is an equals sign that also matches two empty values.
 CREATE OR REPLACE TEMP VIEW new_stores AS
-WITH latest_in_bronze AS (
+WITH source_as_text AS (
+    SELECT CAST(store_id AS STRING) AS store_id,
+           CAST(store_name AS STRING) AS store_name,
+           CAST(city AS STRING) AS city,
+           CAST(format AS STRING) AS format
+    FROM pos_db.public.stores
+),
+latest_in_bronze AS (
     SELECT store_id, store_name, city, format
     FROM (SELECT *, rank() OVER (PARTITION BY store_id ORDER BY _ingested_at DESC) AS version
           FROM lakehouse.stg.stores)
@@ -12,7 +19,7 @@ WITH latest_in_bronze AS (
 ),
 changed AS (
     SELECT s.store_id
-    FROM pos_db.public.stores s
+    FROM source_as_text s
     LEFT ANTI JOIN latest_in_bronze b
        ON s.store_id <=> b.store_id
       AND s.store_name <=> b.store_name
@@ -20,7 +27,7 @@ changed AS (
       AND s.format <=> b.format
 )
 SELECT s.store_id, s.store_name, s.city, s.format
-FROM pos_db.public.stores s
+FROM source_as_text s
 LEFT SEMI JOIN changed c ON s.store_id <=> c.store_id;
 
 -- 2. Count them. If there are none, Python stops here and nothing is written.

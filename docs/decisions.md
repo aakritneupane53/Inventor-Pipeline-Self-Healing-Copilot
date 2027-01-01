@@ -35,36 +35,40 @@ If there are no new rows, the job stops before the insert and writes no log row,
 ### 5. Deleted rows are a known limitation
 Accepted for now. The reason and the possible fixes are in [defects_and_handling.md](defects_and_handling.md).
 
+### 6. Every source column is stored as text
+- **Why:** Bronze should accept any value. With real types, one wrong value could stop the load or be lost. Silver converts the types and rejects what does not fit.
+- **Cost:** every later query must convert numbers and times before using them.
+
 ## Code
 
-### 6. SQL in `.sql` files, with real table names
+### 7. SQL in `.sql` files, with real table names
 - **Rule:** one file per table, holding all of its logic. Python connects, runs the queries in order and writes the log. It never builds or edits SQL.
 - **How:** `common.connect_source` registers PostgreSQL as a Spark catalog, so SQL can read `pos_db.public.stores` by name.
 - **The one value passed in** is `:run_id`, because it is different on every run.
-- **Cost:** Spark now filters the movements itself. Before, Python put the time into the query and PostgreSQL sent only the newest rows. Measured with 2.3 million rows: the first load went from 39 to 58 seconds, and a rerun from 4 to 9 seconds. We chose readable SQL.
+- **Cost:** Spark now filters the movements itself. Before, Python put the time into the query and PostgreSQL sent only the newest rows. Measured with 2.3 million rows: the first load went from 39 to 58 seconds, and a rerun from 4 to 9 seconds. We chose readable SQL. (Storing everything as text came later. The first load then took 73 seconds.)
 
-### 7. Shared code in `jobs/utils/`
+### 8. Shared code in `jobs/utils/`
 `common.py` and the load log's SQL are used by all three layers, so they do not belong to Bronze.
 
 ## Environment
 
-### 8. The catalog uses one SQLite connection
+### 9. The catalog uses one SQLite connection
 - **Problem:** loads sometimes failed with `database is locked`.
 - **Cause:** the catalog opens 2 connections by default. After parallel calls, one kept its lock and blocked the other. In a test, 10 of 17 kinds of call left it locked.
 - **Fix:** `CATALOG_CLIENTS: "1"` in `docker-compose.yml`. The same test then gave 0 of 17.
 
-### 9. RustFS instead of MinIO
+### 10. RustFS instead of MinIO
 MinIO's official images are no longer published. RustFS uses the same S3 protocol.
 
-### 10. One shared Spark server
+### 11. One shared Spark server
 Jupyter and the jobs all connect to it with Spark Connect. Two Spark servers would not fit in the 6 GB that Docker has.
 
 ## Design
 
-### 11. Bronze, Silver and Gold
+### 12. Bronze, Silver and Gold
 The brief asks only for the final tables. The extra layers keep a raw copy, show each defect before and after its fix, and let us rebuild Gold without reading PostgreSQL again. The cost is more tables (27 in total) and more small files.
 
-### 12. Wrong signs and unknown products are not rejected
+### 13. Wrong signs and unknown products are not rejected
 Those sales really happened. Dropping them would make the stock totals wrong.
 
 ## Not decided yet

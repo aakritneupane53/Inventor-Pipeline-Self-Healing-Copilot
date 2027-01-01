@@ -145,3 +145,20 @@ def test_every_source_row_is_kept_and_reruns_add_nothing(db):
     conn.execute("UPDATE purchase_orders SET status = 'PARTIAL'")
     assert run(spark, "edits without updated_at") == [0, 0, 0, 1, 2, 0]
     assert run(spark, "again after edits") == [0] * 6
+
+
+def test_every_source_column_is_stored_as_text(db):
+    spark, _ = db
+    run(spark, "first")
+    for table in TABLES:
+        columns = spark.sql(f"DESCRIBE TABLE lakehouse.stg.{table}").collect()
+        assert {c.data_type for c in columns if not c.col_name.startswith("_")} == {"string"}, table
+
+    # The text is exactly the source value, down to the microsecond. Times are in UTC.
+    assert spark.sql("SELECT DISTINCT quantity, movement_ts, updated_at FROM lakehouse.stg.stock_movements"
+                     " WHERE quantity = '3'").collect() == [
+        ("3", "2026-01-01 08:00:00", "2026-01-01 08:00:00.123456")]
+    assert spark.sql("SELECT line_no, qty_ordered, unit_cost FROM lakehouse.stg.purchase_order_lines").collect() == [
+        ("1", "12", "9.50")]
+    assert spark.sql("SELECT order_date, expected_date FROM lakehouse.stg.purchase_orders").collect() == [
+        ("2026-01-01", "2026-01-06")]
