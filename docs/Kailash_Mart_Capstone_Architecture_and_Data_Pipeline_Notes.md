@@ -392,7 +392,7 @@ Table names:
 - `purchase_orders`
 - `purchase_order_lines`
 
-We add control columns: `_ingested_at` (when), `_source_table` (from where) and `_run_id` (which run). Order lines also get `_order_updated_at`, because they have no `updated_at` of their own. There is no source file or row number, because the source is a database table, not a file.
+We add control columns: `_ingested_at` (when), `_source_table` (from where), `_row_number` (position in its run, to tell identical copies apart) and `_run_id` (which run). There is no source file name, because the source is a database table, not a file.
 
 ### 8.2 Silver — clean and validate
 

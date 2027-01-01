@@ -9,12 +9,14 @@ The spec is `docs/Capstone_Project_2_Inventory_Maintenance_Copilot.pdf`; the arc
 **Progress (last updated 2027-01-01)**
 
 - [x] Docker stack, data generator and planted defects. Checked: Iceberg tables on RustFS, data surviving a restart, and seeding 2,000,000 movements.
-- [x] `pos_db` seeded at `SCALE=1` (2,007,084 movements, 16 categories, 40 brands) and browsed in DBeaver.
-- [x] Day 1: the user ran `notebooks/01_profiling.ipynb` (now Spark SQL) and committed on `feature/data-ingestion`.
+- [x] Source rebuilt on 2027-01-01: uuid4 IDs, no keys or other rules, and a generator that plants 8 defects (`docs/defects_and_handling.md`).
+- [x] Day 1 profiling done on the old data. `notebooks/01_profiling.ipynb` now covers the 8 defects, but has no outputs until the user runs it on the new data.
 - [x] Milestone 1 design agreed: Bronze, Silver and Gold layers, with reject tables and a load log (27 lakehouse tables). The mentor left this choice to us.
-- [x] Bronze code: `jobs/bronze/load_bronze.py`, one function per table, with its queries in `jobs/bronze/sql/`. Tested in a temporary catalog: every value matches `pos_db`, a second run adds nothing, and a failed run recovers.
-- [x] Bronze loaded into `lakehouse.stg` on 2027-01-01. All 6 tables match `pos_db`, a second run adds nothing, and the old `lakehouse.bronze` schema is deleted. `etl_log` keeps both loads: 2026-12-31 into the old schema, 2027-01-01 into `stg`.
 - [x] Cleanups before Silver, done 2027-01-01: removed `session.txt`, the empty `server/` folder and a leftover `test_stg` file in RustFS. Ask whether the user wants any more.
+- [x] Bronze rewritten on 2027-01-01: one `.sql` file per table, and every source row is kept as it is (duplicates, empty values, lines without an order). Tested at full size in throwaway tables: no source row missing, and a rerun adds nothing, also after a `--day` batch.
+- [ ] **Resume here:** `pos_db` (new schema, no rows) and the lakehouse (no tables) were emptied on 2027-01-01 at the user's request, for a fresh start. To fill them: `generate.py --seed-all`, then the Bronze load. Then the user runs the profiling notebook.
+- [ ] Open questions for Silver and Gold: (1) SCD2 (one row per version) or one row per store, supplier and product? The user wants SCD2; the brief says one row, so they may ask the mentor. SCD2 needs real change dates, so `updated_at` on those three source tables. (2) Which row to keep when one ID comes twice in the same load with different values.
+- [x] Catalog lock fixed on 2027-01-01 with `CATALOG_CLIENTS: "1"`. Cause, reproduced in a throwaway catalog: with the default 2 SQLite connections, one kept a lock after parallel calls (reads included) and blocked the other's writes. With 1 connection the same test never locked.
 - [ ] Open question for the user: Gold schema name. They suggested `tgt`; we recommended keeping `retail`, because the spec requires it.
 - [ ] Offered, not agreed: `notebooks/02_bronze_check.ipynb`, SQL checks on the `stg` tables. The load job itself stays a `.py`.
 - [ ] Then: Silver, one table at a time, starting with `stock_movements`. Explain each step and wait for the user's go-ahead. Then Gold, then the two runner scripts.
@@ -43,7 +45,7 @@ Never run `docker compose down -v` or `--reset` without asking: both delete data
 - One Spark Connect server (`spark`) does all Spark work. Jupyter and jobs are clients through `SPARK_REMOTE`; never start a second Spark, because Docker has only about 6 GB. RDD and `sparkContext` APIs do not work over Connect.
 - Hosts inside the network: `postgres:5432`, `rustfs:9000`, `iceberg-rest:8181`, `spark:15002`. On the laptop: Jupyter 8888, RustFS console 9001.
 - Postgres reads `PG_USER` and `PG_PASSWORD` only when its volume is first created. Changing them in `.env` later breaks every login.
-- Only one job may write to the lakehouse at a time, tests included. The Iceberg catalog uses SQLite, which allows one writer; a second one fails with "database is locked". The lock can then stay stuck, so every later write fails too, until `iceberg-rest` is restarted (its data is on a volume and survives).
+- Only one load may run at a time, tests included: two at once could add the same new rows twice. Keep `CATALOG_CLIENTS: "1"` for `iceberg-rest`; without it the SQLite catalog can get stuck on "database is locked" (`docker compose restart iceberg-rest` clears it and keeps the data).
 - RustFS replaces MinIO, whose official images are no longer published.
 - Timestamps are `timestamptz` and Spark runs in UTC. Stores trade 07:00 to 21:00 Nepal time (UTC+5:45).
 - The generator uses simulated time that continues from `max(updated_at)`, so it does not match the real clock.
@@ -61,7 +63,7 @@ React (frontend/) --HTTP--> FastAPI + Claude Agent SDK (backend/) --MCP--> mcp_l
 Other planned folders: `sql/` (reconciliation queries), `notebooks/` (evidence), `config/` (health thresholds).
 
 - **Stack:** Spark 3.5 (PySpark), Iceberg, PostgreSQL 16; TypeScript, React, Tailwind, Recharts. Jotai holds interface state, TanStack Query holds server state.
-- **Job layout:** `jobs/common.py` (shared code), `jobs/bronze/` (one job for all 6 tables), `jobs/silver/` (one file per table, clean and reject logic), `jobs/gold/` (one file per dimension and fact). SQL lives in `.sql` files, not in the Python: each layer has a `sql/` folder (`jobs/bronze/sql/`, with `01_ddl.sql` and the queries), and `jobs/sql/` holds what all layers share. Python reads them with `common.read_sql`, which fills in placeholders such as `{table}`. A query file holds one statement and no closing `;`. Files are numbered in run order (`02_stores_source.sql`): DDL, then each table in load order, then the steps shared by every table. Adding a file in the middle means renumbering the later ones and their names in the Python. `initial_load.py` and `incremental_load.py` only call the layers in order. Folders keep the layer names; the schemas are `stg` (Bronze) and `tmp` (Silver). Silver tables are permanent despite the schema name; for half-finished work use Spark temporary views.
+- **Job layout:** `jobs/common.py` (shared code), `jobs/bronze/` (one job for all 6 tables), `jobs/silver/` (one file per table, clean and reject logic), `jobs/gold/` (one file per dimension and fact). SQL lives in `.sql` files, not in the Python: each layer has a `sql/` folder (`jobs/bronze/sql/`, with `01_ddl.sql` and one file per table), and `jobs/sql/` holds what all layers share. A table's file holds all its logic, even if that repeats code from another file. Files are numbered in load order (`02_stores.sql`). `common.read_sql` splits a file at each `;`, so do not use `;` in comments. Python runs the queries in order and fills in `{newest}` and `{run_id}`. `initial_load.py` and `incremental_load.py` only call the layers in order. Folders keep the layer names; the schemas are `stg` (Bronze) and `tmp` (Silver). Silver tables are permanent despite the schema name; for half-finished work use Spark temporary views.
 - **Jobs:** `initial_load.py`, `incremental_load.py` (watermarked MERGE), `trickle_append.py` (deliberately creates the small-file mess with plain INSERTs; don't "fix" it), `health_check.py` (reads `.snapshots`, `.files`, `.manifests`, times a standard query, appends to `table_health_log`).
 - **MCP tools:** `get_table_health`, `get_health_history`, `plan_maintenance`, `run_maintenance`.
 - **API:** `POST /chat`, `GET /conversations/{id}`, `GET /health/{table}/history`, `POST /plans/{id}/approve`.
@@ -82,8 +84,9 @@ Other planned folders: `sql/` (reconciliation queries), `notebooks/` (evidence),
 
 **Data:**
 - Three layers, each reading only the one before it:
-  - `lakehouse.stg` (Bronze): the 6 source tables exactly as received, plus `_ingested_at`, `_source_table` and `_run_id`. Order lines also get `_order_updated_at`, because they have no `updated_at` of their own.
-    Bronze continues from the newest `updated_at` it already holds, not from `etl_watermark`, so a failed Silver or Gold run does not make it copy rows twice. Stores, suppliers and products are compared with Bronze instead.
+  - `lakehouse.stg` (Bronze): the 6 source tables exactly as received, plus `_ingested_at`, `_source_table`, `_row_number` and `_run_id`. Nothing is fixed or rejected here. Silver joins order lines to their orders.
+    Bronze continues from the newest `updated_at` it already holds, not from `etl_watermark`, so a failed Silver or Gold run does not make it copy rows twice. Movements: read from the newest time on (or with no time), then `EXCEPT ALL` what Bronze has. The other 5 tables: read whole, then anti join on all columns against the latest version in Bronze. In the source, a trigger sets `updated_at` on movements and orders when an update does not.
+    Known limits: a movement that appears later with an `updated_at` older than the newest loaded is missed. In the other 5 tables, an identical second copy that appears in a later run is not recorded, and a new row without an ID makes all rows without an ID be copied again. Deleted rows are not recorded in any table.
   - `lakehouse.tmp` (Silver): the same 6 tables cleaned (duplicates removed, signs fixed). It keeps unknown product IDs as sent.
   - `lakehouse.tmp.<table>_rejects`: one per Silver table (6). Holds each row left out of Silver, as received, plus `reject_reason` and `_rejected_at`.
   - `lakehouse.retail` (Gold): the spec's 7 tables plus `etl_watermark`, with the spec's exact names. Unknown products get `product_key = -1`. The load time column is `_loaded_at`, the name the spec uses.
@@ -99,7 +102,7 @@ Other planned folders: `sql/` (reconciliation queries), `notebooks/` (evidence),
 - A rerun with no new source data must change nothing in any layer, including creating no new data files.
 - Full column lists are on page 4 of the spec; any extra column must be justified.
 
-**Planted defects:** the 6 in our own test data are listed in `docs/planted_defects.md`. The mentor's kit will bring different, undisclosed ones. Don't silently patch suspicious data or code: tell the user, and record symptom, proof and fix in the README.
+**Planted defects:** the 8 in our own test data are listed in `docs/defects_and_handling.md`, with how each layer handles them. The mentor's kit will bring different, undisclosed ones. Don't silently patch suspicious data or code: tell the user, and record symptom, proof and fix in the README.
 
 ## Workflow
 

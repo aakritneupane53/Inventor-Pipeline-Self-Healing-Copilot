@@ -2,7 +2,7 @@
 
 Loads stock and purchasing data from PostgreSQL into Iceberg tables through Bronze, Silver and Gold layers, reproduces the small-file problem, and gives an AI copilot tools to report table health and clean up **only after a person presses Confirm**.
 
-**Status (1 January 2027):** the environment, sample data and source profiling are ready. The Bronze layer is built, tested and loaded into `stg`. Next is Silver, then Gold. The copilot and dashboard are not built yet.
+**Status (1 January 2027):** the environment, the data generator (uuid4 IDs, 8 planted defects) and the Bronze load are built and tested. The source and the lakehouse are empty, ready for a fresh start. Next is Silver, then Gold. The copilot and dashboard are not built yet.
 
 The mentor's starter kit has not arrived, so the Docker setup and data generator here are our own, based on the project brief in `docs/`.
 
@@ -66,7 +66,15 @@ Load Bronze. The first run copies everything; later runs add only new and change
 docker compose exec -w /work/jobs jupyter python -m bronze.load_bronze
 ```
 
-Run only one job or test at a time: the Iceberg catalog allows one writer. If a job fails with `database is locked` or `CommitStateUnknownException`, run `docker compose restart iceberg-rest`, which keeps the data. Then check what was saved before you run the job again.
+Run only one load at a time: two loads at once could both add the same new rows.
+
+**If you see `database is locked`:** the catalog (the list of tables) is stuck. Restart it. This keeps the data, and you can then run the load again.
+
+```bash
+docker compose restart iceberg-rest
+```
+
+This should no longer happen: `docker-compose.yml` now gives the catalog one SQLite connection (`CATALOG_CLIENTS: "1"`). With the default of two, one could block the other.
 
 Bronze adds these control columns:
 
@@ -75,7 +83,7 @@ Bronze adds these control columns:
 | `_ingested_at` | `2026-12-31 05:10:29` | When we copied the row |
 | `_source_table` | `pos_db.stock_movements` | Where it came from |
 | `_run_id` | `20261231-051023` | Which run copied it; matches `etl_log` |
-| `_order_updated_at` | `2026-12-29 14:45:00` | Order lines only: shows that a line changed, because lines have no `updated_at` |
+| `_row_number` | `1` | Position in its run, so identical copies can be told apart |
 
 Example: sale 101 is sent twice with quantity `+3`, for product 2003, which does not exist.
 
@@ -88,11 +96,11 @@ Example: sale 101 is sent twice with quantity `+3`, for product 2003, which does
 
 Wrong signs are fixed, not rejected, and unknown products are kept, so that no stock goes missing. For every table, Bronze rows = Silver rows + rejected rows.
 
-`etl_log` gets one row per table per step. Example, using our test data:
+`etl_log` gets one row per table per step. Example (made-up numbers, Silver is not built yet):
 
 | step | table_name | rows_read | rows_written | rows_rejected | rows_fixed | status |
 |---|---|---:|---:|---:|---:|---|
-| bronze_to_silver | stock_movements | 2,007,084 | 1,999,344 | 7,740 | 4,726 | SUCCESS |
+| bronze_to_silver | stock_movements | 1,000 | 990 | 10 | 3 | SUCCESS |
 
 The brief asks only for the final tables. We add the rest to keep a raw copy, show each defect before and after its fix, and rebuild Gold without rereading PostgreSQL. The cost is more tables, more writes and more small files. The copilot maintains only the two Gold fact tables.
 
@@ -122,4 +130,4 @@ RustFS replaces the MinIO named in the brief, because MinIO's official images ar
 
 ## Planted defects
 
-Our own test data contains 6 deliberate defects. See [docs/planted_defects.md](docs/planted_defects.md).
+Our own test data contains 8 deliberate defects. See [docs/defects_and_handling.md](docs/defects_and_handling.md).

@@ -1,5 +1,6 @@
 """Runs the real load against a small throwaway database and throwaway lakehouse tables."""
 import os
+import re
 from pathlib import Path
 
 import psycopg
@@ -11,17 +12,24 @@ from bronze import load_bronze
 
 TABLES = ["stores", "suppliers", "products", "stock_movements", "purchase_orders", "purchase_order_lines"]
 SCHEMA = Path("/work/data_generator/schema.sql")
-ROWS = """
-    INSERT INTO stores VALUES (1, 'A', 'Kathmandu', 'Express');
-    INSERT INTO suppliers VALUES (1, 'S', 5);
-    INSERT INTO products VALUES (1, 'P', 'Snacks', 'B', 1, 10);
+
+
+def sql(text):
+    """Turn #1 into a full uuid4 that ends in 1, so the rows below stay readable."""
+    return re.sub(r"#(\d+)", lambda m: f"'00000000-0000-4000-8000-{int(m[1]):012}'", text)
+
+
+ROWS = sql("""
+    INSERT INTO stores VALUES (#1, 'A', 'Kathmandu', 'Express');
+    INSERT INTO suppliers VALUES (#1, 'S', 5);
+    INSERT INTO products VALUES (#1, 'P', 'Snacks', 'B', #1, 10);
     INSERT INTO stock_movements VALUES
-        (1, 1, 1, 'SALE', 3, '2026-01-01 08:00+00', '2026-01-01 08:00:00.123456+00'),
-        (1, 1, 1, 'SALE', 3, '2026-01-01 08:00+00', '2026-01-01 08:00:00.123456+00'),
-        (2, 1, 999, 'SALE', -1, '2026-01-01 08:00+00', '2026-01-01 08:00+00');
-    INSERT INTO purchase_orders VALUES (1, 1, 1, '2026-01-01', '2026-01-06', 'OPEN', '2026-01-01 08:00+00');
-    INSERT INTO purchase_order_lines VALUES (1, 1, 1, 12, 0, 9.50);
-"""
+        (#1, #1, #1, 'SALE', 3, '2026-01-01 08:00+00', '2026-01-01 08:00:00.123456+00'),
+        (#1, #1, #1, 'SALE', 3, '2026-01-01 08:00+00', '2026-01-01 08:00:00.123456+00'),
+        (#2, #1, #999, 'SALE', -1, '2026-01-01 08:00+00', '2026-01-01 08:00+00');
+    INSERT INTO purchase_orders VALUES (#1, #1, #1, '2026-01-01', '2026-01-06', 'OPEN', '2026-01-01 08:00+00');
+    INSERT INTO purchase_order_lines VALUES (#1, 1, #1, 12, 0, 9.50);
+""")
 
 
 class ThrowawayTables:
@@ -54,7 +62,7 @@ def db(monkeypatch):
     drop_all()
     with connect("postgres") as admin:
         admin.execute("CREATE DATABASE test_stg")
-    common.run_ddl(spark, common.read_sql(load_bronze.SQL / "01_ddl.sql"))
+    common.run_ddl(spark, load_bronze.SQL / "01_ddl.sql")
     with connect("test_stg") as conn:
         conn.execute(SCHEMA.read_text())
         conn.execute(ROWS)
@@ -104,3 +112,34 @@ def test_failure_is_logged_and_the_next_run_recovers(db):
 
     conn.execute("ALTER TABLE products_hidden RENAME TO products")
     assert run(spark, "fixed") == [0, 0, 1, 3, 1, 1]
+
+
+def test_every_source_row_is_kept_and_reruns_add_nothing(db):
+    spark, conn = db
+    conn.execute(sql("""
+        INSERT INTO stores VALUES (#1, 'A', 'Kathmandu', 'Express'), (NULL, 'No ID', NULL, NULL);
+        INSERT INTO suppliers VALUES (#1, 'S', 9);
+        INSERT INTO products VALUES (#1, 'P', 'Snacks', 'B', #1, 10);
+        INSERT INTO stock_movements VALUES (#3, #1, #1, 'SALE', NULL, '2026-01-01 08:00+00', NULL),
+                                           (#3, #1, #1, 'SALE', NULL, '2026-01-01 08:00+00', NULL);
+        INSERT INTO purchase_orders VALUES (#1, #1, #1, '2026-01-01', '2026-01-06', 'OPEN', '2026-01-01 08:00+00');
+        INSERT INTO purchase_order_lines VALUES (#1, 1, #1, 12, 0, 9.50), (#900, 1, #1, 12, 0, 9.50);
+    """))
+    assert run(spark, "first") == [3, 2, 2, 5, 2, 3]  # copies, empty IDs and the line without an order are all kept
+    assert [r[0] for r in spark.sql("SELECT _row_number FROM lakehouse.stg.stores ORDER BY 1").collect()] == [1, 2, 3]
+    assert run(spark, "again") == [0] * 6
+
+    # One of the two suppliers with ID 1 changes. Both are copied again, once.
+    conn.execute("UPDATE suppliers SET lead_time_days = 7 WHERE lead_time_days = 9")
+    # A movement arrives with the same updated_at as the newest one in Bronze.
+    conn.execute(sql("INSERT INTO stock_movements VALUES"
+                     " (#4, #1, #1, 'SALE', -2, '2026-01-01 08:00+00', '2026-01-01 08:00:00.123456+00')"))
+    assert run(spark, "changes") == [0, 2, 0, 1, 0, 0]
+    assert run(spark, "again after changes") == [0] * 6
+
+    # Rows change, but nobody sets updated_at. The source sets it for movements; orders are compared whole.
+    conn.execute(sql("UPDATE stock_movements SET quantity = -5 WHERE movement_id = #2"))
+    conn.execute("ALTER TABLE purchase_orders DISABLE TRIGGER USER")
+    conn.execute("UPDATE purchase_orders SET status = 'PARTIAL'")
+    assert run(spark, "edits without updated_at") == [0, 0, 0, 1, 2, 0]
+    assert run(spark, "again after edits") == [0] * 6
