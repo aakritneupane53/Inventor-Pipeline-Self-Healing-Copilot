@@ -98,7 +98,7 @@ Values live in `.env`, which git ignores. `.env.example` is the template.
 | `data_generator/` | Source schema, test data generator and its tests | `/work/data_generator` |
 | `jobs/utils/` | Code shared by all layers, and the load log's SQL | `/work/jobs/utils` |
 | `jobs/bronze/` | Bronze job, its SQL files and its tests | `/work/jobs/bronze` |
-| `notebooks/` | Profiling, and later the evidence notebooks | `/work/notebooks` |
+| `notebooks/` | `01_profiling.ipynb` for the source, then one folder per layer with one notebook per table (`bronze/01_stores.ipynb`) | `/work/notebooks` |
 | `docker/` | Dockerfiles and settings for `spark` and `jupyter` | – |
 | `tools/` | Extra tools for `spark`, such as avro-tools | – (in `spark`: `/opt/tools`) |
 | `docs/` | All documents | – |

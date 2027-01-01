@@ -21,7 +21,7 @@ The spec is `docs/Capstone_Project_2_Inventory_Maintenance_Copilot.pdf`; the arc
 - [x] Catalog lock fixed on 2027-01-01 with `CATALOG_CLIENTS: "1"` (cause and evidence in `docs/decisions.md`).
 - [x] Decided by the user on 2027-01-01: deleted source rows stay a known limitation. Do not build `_is_deleted` unless asked.
 - [ ] Open question for the user: Gold schema name. They suggested `tgt`; we recommended keeping `retail`, because the spec requires it.
-- [ ] Offered, not agreed: `notebooks/02_bronze_check.ipynb`, SQL checks on the `stg` tables. The load job itself stays a `.py`.
+- [x] `notebooks/bronze/` added on 2027-01-01: one notebook per table with 6 basic checks (sample of 15 rows, data types, row count, duplicates, missing rows, control columns). One fixed SQL query per cell. `notebooks/logs/01_etl_log.ipynb` does the same for the load log. The user wants these simple enough to explain; Silver and Gold follow the same layout.
 - [ ] Then: Silver, one table at a time, starting with `stock_movements`. Explain each step and wait for the user's go-ahead. Then Gold, then the two runner scripts.
 - [ ] Milestones 2 to 7: not started.
 

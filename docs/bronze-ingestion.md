@@ -7,7 +7,7 @@ How rows get from PostgreSQL (`pos_db`) to the Bronze tables (`lakehouse.stg`). 
 | **Goal** | Copy every source row exactly as it is, mistakes included |
 | **Not its job** | Fixing, rejecting or removing duplicates. Silver does that. |
 | **Run it** | `just bronze` (one load at a time) |
-| **Check it** | `just log`, `just test-bronze` |
+| **Check it** | `just log`, `just test-bronze`, `notebooks/bronze/` (one notebook per table, on the real data) and `notebooks/logs/01_etl_log.ipynb` |
 
 ## Files
 
