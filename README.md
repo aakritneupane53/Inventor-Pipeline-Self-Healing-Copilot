@@ -2,13 +2,13 @@
 
 Loads stock and purchasing data from PostgreSQL into Iceberg tables through Bronze, Silver and Gold layers, reproduces the small-file problem, and gives an AI copilot tools to report table health and clean up **only after a person presses Confirm**.
 
-**Status (1 January 2027):** the environment, the data generator (uuid4 IDs, 8 planted defects) and the Bronze load are built and tested. The source and the lakehouse are empty, ready for a fresh start. Next is Silver, then Gold. The copilot and dashboard are not built yet.
+**Status (1 January 2027):** the environment, the data generator (uuid4 IDs, planted defects) and the Bronze load are built and tested. Next is Silver, then Gold. The copilot and dashboard are not built yet.
 
 The mentor's starter kit has not arrived, so the Docker setup and data generator here are our own, based on the project brief in `docs/`.
 
 ## Setup
 
-Needs Docker with about 6 GB of memory available, and about 10 GB of free disk.
+Needs Docker with about 6 GB of memory available, about 10 GB of free disk, and [just](https://github.com/casey/just), which runs the short commands below (Ubuntu: `sudo apt install just`).
 
 1. Create your settings file and fill in every value except `SCALE` and `ANTHROPIC_API_KEY`. The S3 secret key needs at least 8 characters.
    ```bash
@@ -16,13 +16,37 @@ Needs Docker with about 6 GB of memory available, and about 10 GB of free disk.
    ```
 2. Start everything and wait until it is healthy. The first run downloads and builds images.
    ```bash
-   docker compose up -d --wait
+   just up
    ```
 3. Fill the source database with 12 months of data.
    ```bash
-   docker compose exec jupyter python data_generator/generate.py --seed-all
+   just seed
    ```
 4. Open Jupyter and run `notebooks/01_profiling.ipynb`.
+5. Load Bronze. Run it a second time: every table should say `no new rows`.
+   ```bash
+   just bronze
+   ```
+
+## Commands
+
+Run `just` to see this list in the terminal. The full commands are in the `justfile`.
+
+| Command | What it does |
+|---|---|
+| `just up` | Starts everything and waits until it is healthy |
+| `just stop` | Stops everything, keeps the data |
+| `just ps` | Shows which services are running |
+| `just seed` | Fills the empty source database with 12 months of data |
+| `just reseed` | **Deletes all source data** and fills it again. Asks first. |
+| `just minutes 15` | Adds a small batch of movements, in steps of 15 minutes |
+| `just day` | Adds a trading day, plus changes to orders, stores, suppliers and products |
+| `just bronze` | Loads new and changed rows into Bronze |
+| `just log` | Shows how many rows each load added (after the first load) |
+| `just test` | Runs all tests. Also: `just test-generator`, `just test-bronze` |
+| `just restart-catalog` | Fixes `database is locked`, keeps the data |
+
+## Addresses
 
 | What | Address |
 |---|---|
@@ -35,7 +59,7 @@ Needs Docker with about 6 GB of memory available, and about 10 GB of free disk.
 
 **DBeaver says `invalid value for parameter "TimeZone": "Asia/Katmandu"`?** Add `-Duser.timezone=Asia/Kathmandu` as the last line of `dbeaver.ini` and restart it.
 
-`docker compose stop` pauses the stack and keeps the data. `docker compose down -v` deletes all of it.
+`just stop` keeps the data. `docker compose down -v` deletes all of it.
 
 ## Data layers (Bronze is built, the rest is planned)
 
@@ -63,7 +87,7 @@ PostgreSQL is only the source: the pipeline adds no tables to it.
 Load Bronze. The first run copies everything; later runs add only new and changed rows:
 
 ```bash
-docker compose exec -w /work/jobs jupyter python -m bronze.load_bronze
+just bronze
 ```
 
 Run only one load at a time: two loads at once could both add the same new rows.
@@ -71,7 +95,7 @@ Run only one load at a time: two loads at once could both add the same new rows.
 **If you see `database is locked`:** the catalog (the list of tables) is stuck. Restart it. This keeps the data, and you can then run the load again.
 
 ```bash
-docker compose restart iceberg-rest
+just restart-catalog    # same as: docker compose restart iceberg-rest
 ```
 
 This should no longer happen: `docker-compose.yml` now gives the catalog one SQLite connection (`CATALOG_CLIENTS: "1"`). With the default of two, one could block the other.
@@ -107,13 +131,13 @@ The brief asks only for the final tables. We add the rest to keep a raw copy, sh
 ## Adding source data
 
 ```bash
-docker compose exec jupyter python data_generator/generate.py --minutes 15   # one small batch of movements
-docker compose exec jupyter python data_generator/generate.py --day          # a trading day, plus purchase order changes
+just minutes 15   # one small batch of movements
+just day          # a trading day, plus changes to orders, stores, suppliers and products
 ```
 
 Each batch continues from where the data ends, during opening hours (07:00 to 21:00 Nepal time). The seed is fixed, so the same commands give the same data. Store, supplier and product names are in `data_generator/catalog.json`.
 
-`SCALE=0.1` gives about 200,000 movements. For the full 2,000,000, set `SCALE=1`, run `docker compose up -d`, then seed again with `--seed-all --reset`. **`--reset` deletes the existing source data.**
+`SCALE=0.1` gives about 200,000 movements. For the full 2,000,000, set `SCALE=1`, run `just up`, then `just reseed`. **This deletes the existing source data.**
 
 ## Reading Iceberg manifest files
 
@@ -128,6 +152,20 @@ Spark 3.5.8 (one shared Spark Connect server), Iceberg 1.10.1 with its REST cata
 
 RustFS replaces the MinIO named in the brief, because MinIO's official images are no longer published. Both use the S3 protocol and the same ports.
 
-## Planted defects
+## Defects and how they are handled
 
-Our own test data contains 8 deliberate defects. See [docs/defects_and_handling.md](docs/defects_and_handling.md).
+Bronze only makes sure that no source row or change is missed. It copies mistakes as they are. Fixing and rejecting happen in Silver and Gold, which are **planned, not built yet**.
+
+| # | Defect | Example | Handled in | How |
+|---|---|---|---|---|
+| 1 | Duplicate records | Sale 101 is sent twice | Silver | Group by ID, keep the newest, move the others to the rejects table. The ID of an order line is `po_id` + `line_no`. |
+| 2 | Missing ID or required value | A sale with no quantity | Silver | Move to the rejects table |
+| 3 | Arrives late or changes later | Sold Monday, arrives Wednesday | Bronze (built) | Movements: load by `updated_at` (arrival time), not by sale time. Other tables: compare every column. |
+| 4 | Store or supplier does not exist | A sale in store 99 | Silver | Move to the rejects table |
+| 5 | Product does not exist | A sale of product 2003 | Gold | Keep the sale and link it to the "Unknown" product (`-1`) |
+| 6 | Order line without its order | A line for missing order 900 | Silver | Move to the rejects table |
+| 7 | Unknown movement type | `RETURN` | Silver | Move to the rejects table |
+| 8 | Wrong sign | A sale of `+3` | Silver | Change it to `-3` and count the fix in `etl_log` |
+| 9 | Row edited directly in the source, `updated_at` not changed | Sale 101 goes from `-3` to `-5` | Source and Bronze (built) | Movements: the source sets `updated_at` itself, so Bronze reads the row again. Other tables: compare every column. Bronze adds the new version and keeps the old one. |
+
+The generator plants defects 1 to 8. Defect 9 is made by editing a row by hand. What each layer does with each defect is in [docs/defects_and_handling.md](docs/defects_and_handling.md).

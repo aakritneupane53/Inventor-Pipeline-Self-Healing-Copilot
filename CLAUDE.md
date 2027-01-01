@@ -26,6 +26,8 @@ The mentor's starter kit has not arrived. The stack, source schema and generator
 
 ## Commands
 
+The `justfile` has short names for the common ones (`just` lists them). Add a recipe there, and a row to the README's command table, for each new job.
+
 ```bash
 docker compose up -d --wait                                                  # start; needs .env (see .env.example)
 docker compose exec jupyter python data_generator/generate.py --seed-all     # fill pos_db; --reset deletes and refills
@@ -38,7 +40,7 @@ docker compose exec jupyter pytest -p no:cacheprovider data_generator        # t
 docker compose exec jupyter pytest data_generator/test_generate.py::test_same_seed_gives_same_rows   # one test
 ```
 
-Never run `docker compose down -v` or `--reset` without asking: both delete data.
+Never run `docker compose down -v`, `--reset` or `just reseed` without asking: both delete data.
 
 ## Environment facts
 

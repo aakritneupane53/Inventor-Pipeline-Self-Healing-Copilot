@@ -1,6 +1,6 @@
 # Planted defects and how the pipeline handles them
 
-These 8 defects are in the test data we generate ourselves. The mentor's starter kit will have its own, which may differ.
+Defects 1 to 8 are in the test data we generate ourselves. Defect 9 is not planted: you make it by editing a row by hand. The mentor's starter kit will have its own, which may differ.
 
 To make them possible, the source tables have no unique, not-null, foreign-key or allowed-value rules. IDs are uuid4 values; the short IDs below are only examples.
 
@@ -26,27 +26,40 @@ For every table, Bronze rows = Silver rows + rejected rows, so no row disappears
 | 6 | Order line without its order | A line for missing order 900 | Keeps it | Rejects it | Never sees it |
 | 7 | Unknown movement type | `RETURN` | Keeps it | Rejects it | Never sees it |
 | 8 | Wrong sign | A sale of `+3` instead of `-3` | Keeps `+3` | Changes it to `-3` and counts it in `etl_log` | Uses `-3` |
+| 9 | Row edited directly, `updated_at` not changed | Sale 101 goes from `-3` to `-5`, but `updated_at` still says Monday | Adds the new version and keeps the old one (see below) | Uses the newest version | Updates the existing row |
 
 Defects 5 and 8 are not rejected, because those sales really happened. Dropping them would make the stock totals wrong.
 
-## Rows planted
+## Defect 9: a row is edited, but `updated_at` is not
 
-Counts are for a fresh `--seed-all` at `SCALE=1`. `notebooks/01_profiling.ipynb` shows the evidence.
+Bronze reads only movements with a recent `updated_at`. If someone changes an old sale and leaves `updated_at` as it was, Bronze would not read that row, and the change would be lost.
 
-| # | Stores | Suppliers | Products | Movements | Orders | Order lines |
-|---|---:|---:|---:|---:|---:|---:|
-| 1. Duplicate ID | 1 | 2 | 20 | 7,583 | 112 | 526 |
-| 2. Missing value | 1 | 1 | 5 | 3,034 | 62 | 270 |
-| 3. Late | - | - | - | 15,324 | - | - |
-| 4. Unknown store or supplier | - | - | 5 | 1,581 | 30 | - |
-| 5. Unknown product | - | - | - | 3,068 | - | 278 |
-| 6. Line without its order | - | - | - | - | - | 689 |
-| 7. Unknown type | - | - | - | 1,526 | - | - |
-| 8. Wrong sign | - | - | - | 4,568 | - | - |
+| Table | How the change is caught |
+|---|---|
+| Movements | The source sets `updated_at` to the newest time in the table (a trigger in `schema.sql`). Bronze reads from that time on, so it sees the row. |
+| Orders | Bronze compares every column of the whole table, so it does not depend on `updated_at`. The source sets `updated_at` here too. |
+| Stores, suppliers, products, order lines | They have no `updated_at`. Bronze compares every column of the whole table. |
 
-- **Changes (defect 3)** happen only with `--day`. Each day changes 1 store, 1 supplier, 5 products and about 100 orders with their lines.
-- **3,861 of the 7,583 repeated movements are exact copies.** The others have a later `updated_at`.
-- **The 689 lines belong to 79 orders:** some were left out on purpose, and some lost their `po_id` (defect 2).
+Example, after the edit and the next load:
+
+| Bronze row | quantity | updated_at |
+|---|---:|---|
+| Sale 101, old version | -3 | Monday |
+| Sale 101, new version | -5 | newest time in the table |
+
+To try it, edit one movement in `pos_db`, then load Bronze twice. The first load adds 1 movement, the second adds 0.
+
+```sql
+UPDATE stock_movements SET quantity = quantity - 1
+WHERE movement_id = (SELECT movement_id FROM stock_movements WHERE quantity IS NOT NULL ORDER BY updated_at LIMIT 1);
+```
+
+If a row is edited twice between two loads, Bronze sees only the last edit.
+
+## About the test data
+
+- `notebooks/01_profiling.ipynb` finds and counts defects 1 to 8.
+- Changes to existing rows (defect 3) happen only with `--day`.
 - In stores, suppliers and products, the bad rows are extra rows. Damaging a real store would make all of its sales wrong too.
 - Purchase orders and RECEIPT movements are generated separately, so their quantities are not meant to match.
 
