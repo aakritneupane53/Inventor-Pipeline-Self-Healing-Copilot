@@ -743,8 +743,7 @@ kailash-inventory/
 ├── README.md
 │
 ├── jobs/
-│   ├── common.py              (shared code)
-│   ├── sql/                   (queries shared by all layers)
+│   ├── utils/                 (common.py: shared code; log_sql/: the load log)
 │   ├── bronze/                (one job for all 6 tables; queries in bronze/sql/)
 │   ├── silver/                (one file per table; queries in silver/sql/)
 │   ├── gold/                  (one file per dimension and fact; queries in gold/sql/)

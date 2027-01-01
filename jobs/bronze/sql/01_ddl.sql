@@ -4,7 +4,6 @@
 --   _row_number        position of the row in its run, so identical copies can be told apart
 --   _run_id            which run copied it (same value as in etl_log)
 CREATE NAMESPACE IF NOT EXISTS lakehouse.stg;
-CREATE NAMESPACE IF NOT EXISTS lakehouse.logs;
 
 CREATE TABLE IF NOT EXISTS lakehouse.stg.stores (
     store_id      STRING,
@@ -79,19 +78,4 @@ CREATE TABLE IF NOT EXISTS lakehouse.stg.purchase_order_lines (
     _source_table     STRING,
     _row_number       BIGINT,
     _run_id           STRING
-) USING iceberg;
-
--- Used by all three layers. It is created here because Bronze always runs first.
-CREATE TABLE IF NOT EXISTS lakehouse.logs.etl_log (
-    run_id        STRING,
-    step          STRING,
-    table_name    STRING,
-    started_at    TIMESTAMP,
-    finished_at   TIMESTAMP,
-    rows_read     BIGINT,
-    rows_written  BIGINT,
-    rows_rejected BIGINT,
-    rows_fixed    BIGINT,
-    status        STRING,
-    error_message STRING
 ) USING iceberg

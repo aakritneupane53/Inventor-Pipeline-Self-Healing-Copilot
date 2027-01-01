@@ -7,8 +7,8 @@ import psycopg
 import pytest
 from pyspark.sql import SparkSession
 
-import common
 from bronze import load_bronze
+from utils import common
 
 TABLES = ["stores", "suppliers", "products", "stock_movements", "purchase_orders", "purchase_order_lines"]
 SCHEMA = Path("/work/data_generator/schema.sql")
@@ -35,7 +35,7 @@ ROWS = sql("""
 class ThrowawayTables:
     """Passes SQL to Spark, but swaps the schemas for throwaway ones: lakehouse.stg becomes lakehouse.test_stg."""
     def __init__(self, spark):
-        self.spark, self.read = spark, spark.read
+        self.spark, self.conf = spark, spark.conf
 
     def sql(self, query, **options):
         return self.spark.sql(query.replace("lakehouse.", "lakehouse.test_"), **options)
@@ -62,6 +62,8 @@ def db(monkeypatch):
     drop_all()
     with connect("postgres") as admin:
         admin.execute("CREATE DATABASE test_stg")
+    common.connect_source(spark)
+    common.create_log(spark)
     common.run_ddl(spark, load_bronze.SQL / "01_ddl.sql")
     with connect("test_stg") as conn:
         conn.execute(SCHEMA.read_text())

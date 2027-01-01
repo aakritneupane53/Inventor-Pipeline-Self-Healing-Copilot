@@ -10,7 +10,7 @@ from pathlib import Path
 
 from pyspark.sql import SparkSession
 
-import common
+from utils import common
 
 SQL = Path(__file__).parent / "sql"
 
@@ -29,21 +29,18 @@ def load(spark, run_id, table, sql_file):
     log = dict(run_id=run_id, step="source_to_bronze", table_name=table, started_at=datetime.now(timezone.utc),
                rows_read=None, rows_written=None, rows_rejected=0, rows_fixed=0, status="SUCCESS", error_message=None)
     try:
-        # Only movements has the first query: it is too big to compare whole, so it starts from the newest updated_at.
-        *find_newest, find_new_rows, count_new, insert, count_written = common.read_sql(SQL / sql_file)
+        find_new_rows, count_new, insert, count_written = common.read_sql(SQL / sql_file)
 
-        common.read_source(spark, table).createOrReplaceTempView("source_rows")
-        newest = spark.sql(find_newest[0]).first()[0] if find_newest else None
-        spark.sql(find_new_rows.format(newest=newest))
+        spark.sql(find_new_rows)
 
         log["rows_read"] = spark.sql(count_new).first()[0]
         if log["rows_read"] == 0:
             print(f"{table}: no new rows")
             return
 
-        spark.sql(insert.format(run_id=run_id))
+        spark.sql(insert, args={"run_id": run_id})
 
-        log["rows_written"] = spark.sql(count_written.format(run_id=run_id)).first()[0]
+        log["rows_written"] = spark.sql(count_written, args={"run_id": run_id}).first()[0]
         if log["rows_written"] != log["rows_read"]:
             raise RuntimeError(f"{table}: read {log['rows_read']} rows but wrote {log['rows_written']}")
     except Exception as error:
@@ -56,6 +53,8 @@ def load(spark, run_id, table, sql_file):
 
 def main():
     spark = SparkSession.builder.getOrCreate()
+    common.connect_source(spark)
+    common.create_log(spark)
     common.run_ddl(spark, SQL / "01_ddl.sql")
     run_id = f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S}"
     print("run_id:", run_id)

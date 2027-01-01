@@ -79,7 +79,9 @@ Running Bronze again with no new data adds nothing.
 **Known limits:**
 - A movement that appears later with an `updated_at` older than the newest one loaded is missed.
 - In the other 5 tables, an identical second copy that appears in a later run is not recorded. A new row without an ID makes all rows without an ID be copied again.
-- Rows deleted from the source are not recorded.
+- **Rows deleted from the source are not detected.** New and changed rows are handled, deleted ones are not. Example: store 5 is deleted from `pos_db`, but it stays in Bronze with nothing to show that it was deleted, so Silver and Gold would still use it.
+  - Why we accept it: a store system normally corrects a sale by adding a row (such as an `ADJUSTMENT`), not by deleting it. Bronze picks up the added row.
+  - How it could be handled: add an `_is_deleted` flag. For the 5 smaller tables, compare Bronze with the source and flag the IDs that are missing. For movements, the source sets the flag itself, or we read the database's change log (CDC), because comparing 2 million rows on every run is slow. Silver would then leave out the flagged rows.
 
 ## Still to decide
 

@@ -10,19 +10,36 @@ The spec is `docs/Capstone_Project_2_Inventory_Maintenance_Copilot.pdf`; the arc
 
 - [x] Docker stack, data generator and planted defects. Checked: Iceberg tables on RustFS, data surviving a restart, and seeding 2,000,000 movements.
 - [x] Source rebuilt on 2027-01-01: uuid4 IDs, no keys or other rules, and a generator that plants 8 defects (`docs/defects_and_handling.md`).
-- [x] Day 1 profiling done on the old data. `notebooks/01_profiling.ipynb` now covers the 8 defects, but has no outputs until the user runs it on the new data.
+- [x] Day 1 profiling done. `notebooks/01_profiling.ipynb` covers the 8 defects and has been run on the new data.
 - [x] Milestone 1 design agreed: Bronze, Silver and Gold layers, with reject tables and a load log (27 lakehouse tables). The mentor left this choice to us.
-- [x] Cleanups before Silver, done 2027-01-01: removed `session.txt`, the empty `server/` folder and a leftover `test_stg` file in RustFS. Ask whether the user wants any more.
-- [x] Bronze rewritten on 2027-01-01: one `.sql` file per table, and every source row is kept as it is (duplicates, empty values, lines without an order). Tested at full size in throwaway tables: no source row missing, and a rerun adds nothing, also after a `--day` batch.
-- [ ] **Resume here:** `pos_db` (new schema, no rows) and the lakehouse (no tables) were emptied on 2027-01-01 at the user's request, for a fresh start. To fill them: `generate.py --seed-all`, then the Bronze load. Then the user runs the profiling notebook.
-- [ ] Open questions for Silver and Gold: (1) SCD2 (one row per version) or one row per store, supplier and product? The user wants SCD2; the brief says one row, so they may ask the mentor. SCD2 needs real change dates, so `updated_at` on those three source tables. (2) Which row to keep when one ID comes twice in the same load with different values.
-- [x] Catalog lock fixed on 2027-01-01 with `CATALOG_CLIENTS: "1"`. Cause, reproduced in a throwaway catalog: with the default 2 SQLite connections, one kept a lock after parallel calls (reads included) and blocked the other's writes. With 1 connection the same test never locked.
+- [x] Cleanups before Silver, done 2027-01-01: shared code moved to `jobs/utils/`, `justfile` added, README shortened.
+- [x] Bronze built, last rewritten 2027-01-01: one static `.sql` file per table, every source row kept as it is. Tests pass, and a full-size load in throwaway tables matched the source, with a rerun adding nothing.
+- [x] First real load on 2027-01-01 (`SCALE=1`, 2,007,215 movements): all 6 `stg` tables matched `pos_db`, and a rerun added nothing.
+- [x] First real incremental load on 2027-01-01, after one `just day`: only new and changed rows were added (5,446 movements, 184 orders, 1,512 lines, 5 products, 1 store, 1 supplier), and no source row is missing from Bronze. Old versions of changed rows are kept. **Bronze is complete.**
+- [ ] **Resume here:** settle the open questions below with the user, then explain the plan for Silver's `stock_movements` and wait for the go-ahead.
+- [ ] Open questions for Silver and Gold: (1) SCD2 (one row per version) or one row per store, supplier and product? The user wants SCD2; the brief says one row, so they may ask the mentor. SCD2 needs real change dates, so `updated_at` on those three source tables. (2) Which row to keep when one ID comes twice in the same load with different values. Suggested: the last good version, or the first row if there is none, and reject the rest.
+- [x] Catalog lock fixed on 2027-01-01 with `CATALOG_CLIENTS: "1"` (cause and evidence in `docs/decisions.md`).
+- [x] Decided by the user on 2027-01-01: deleted source rows stay a known limitation. Do not build `_is_deleted` unless asked.
 - [ ] Open question for the user: Gold schema name. They suggested `tgt`; we recommended keeping `retail`, because the spec requires it.
 - [ ] Offered, not agreed: `notebooks/02_bronze_check.ipynb`, SQL checks on the `stg` tables. The load job itself stays a `.py`.
 - [ ] Then: Silver, one table at a time, starting with `stock_movements`. Explain each step and wait for the user's go-ahead. Then Gold, then the two runner scripts.
 - [ ] Milestones 2 to 7: not started.
 
 The mentor's starter kit has not arrived. The stack, source schema and generator are our stand-ins, to be adjusted when it does, so keep the PDF's table and column names.
+
+**Where things are written down**
+
+| File | Holds |
+|---|---|
+| `README.md` | Only what a reader needs: setup, commands, layers, key decisions, defects, tech stack. Keep it short. |
+| `docs/setup.md` | Containers, networking, volumes, settings, folders, common problems. Update it when `docker-compose.yml` or the folders change. |
+| `docs/bronze-ingestion.md` | How Bronze works, its results, how to add a table, and what Silver needs to know. Read it before building Silver. |
+| `docs/decisions.md` | Every decision with its reason, evidence and cost. Add new ones here. |
+| `docs/defects_and_handling.md` | Each defect per layer, and Bronze's known limits |
+| `data_generator/README.md` | Every generator command and the rows it adds |
+| `docs/Kailash_Mart_...Notes.md` | The user's study notes |
+
+On a new device: the data is in local Docker volumes, not in git. Follow the README setup to fill it. `.env` must be created again from `.env.example`.
 
 ## Commands
 
@@ -38,6 +55,13 @@ docker compose exec -w /work/jobs jupyter python -m bronze.load_bronze       # r
 docker compose exec -w /work/jobs jupyter python -m pytest -p no:cacheprovider bronze   # Bronze tests, in throwaway tables
 docker compose exec jupyter pytest -p no:cacheprovider data_generator        # tests
 docker compose exec jupyter pytest data_generator/test_generate.py::test_same_seed_gives_same_rows   # one test
+```
+
+To read an Iceberg manifest file, download avro-tools once and use it in the `spark` container:
+
+```bash
+curl -fL -o tools/avro-tools.jar https://repo1.maven.org/maven2/org/apache/avro/avro-tools/1.12.0/avro-tools-1.12.0.jar
+docker compose exec spark java -jar /opt/tools/avro-tools.jar tojson <file.avro>
 ```
 
 Never run `docker compose down -v`, `--reset` or `just reseed` without asking: both delete data.
@@ -65,7 +89,7 @@ React (frontend/) --HTTP--> FastAPI + Claude Agent SDK (backend/) --MCP--> mcp_l
 Other planned folders: `sql/` (reconciliation queries), `notebooks/` (evidence), `config/` (health thresholds).
 
 - **Stack:** Spark 3.5 (PySpark), Iceberg, PostgreSQL 16; TypeScript, React, Tailwind, Recharts. Jotai holds interface state, TanStack Query holds server state.
-- **Job layout:** `jobs/common.py` (shared code), `jobs/bronze/` (one job for all 6 tables), `jobs/silver/` (one file per table, clean and reject logic), `jobs/gold/` (one file per dimension and fact). SQL lives in `.sql` files, not in the Python: each layer has a `sql/` folder (`jobs/bronze/sql/`, with `01_ddl.sql` and one file per table), and `jobs/sql/` holds what all layers share. A table's file holds all its logic, even if that repeats code from another file. Files are numbered in load order (`02_stores.sql`). `common.read_sql` splits a file at each `;`, so do not use `;` in comments. Python runs the queries in order and fills in `{newest}` and `{run_id}`. `initial_load.py` and `incremental_load.py` only call the layers in order. Folders keep the layer names; the schemas are `stg` (Bronze) and `tmp` (Silver). Silver tables are permanent despite the schema name; for half-finished work use Spark temporary views.
+- **Job layout:** `jobs/utils/common.py` (shared code; jobs use `from utils import common`), `jobs/utils/log_sql/` (creates and fills `etl_log`), `jobs/bronze/` (one job for all 6 tables), `jobs/silver/` (one file per table, clean and reject logic), `jobs/gold/` (one file per dimension and fact). SQL lives in `.sql` files, not in the Python: each layer has a `sql/` folder (`jobs/bronze/sql/`, with `01_ddl.sql` and one file per table). A table's file holds all its logic, even if that repeats code from another file. Files are numbered in load order (`02_stores.sql`). `common.read_sql` splits a file at each `;`, so do not use `;` in comments. The SQL is static: it names its real tables (`pos_db.public.stores`, `lakehouse.stg.stores`) and Python never builds or edits it. Python only connects (`common.connect_source` makes `pos_db` readable in Spark SQL), runs the queries in order, and passes values such as `:run_id` as parameters. `initial_load.py` and `incremental_load.py` only call the layers in order. Folders keep the layer names; the schemas are `stg` (Bronze) and `tmp` (Silver). Silver tables are permanent despite the schema name; for half-finished work use Spark temporary views.
 - **Jobs:** `initial_load.py`, `incremental_load.py` (watermarked MERGE), `trickle_append.py` (deliberately creates the small-file mess with plain INSERTs; don't "fix" it), `health_check.py` (reads `.snapshots`, `.files`, `.manifests`, times a standard query, appends to `table_health_log`).
 - **MCP tools:** `get_table_health`, `get_health_history`, `plan_maintenance`, `run_maintenance`.
 - **API:** `POST /chat`, `GET /conversations/{id}`, `GET /health/{table}/history`, `POST /plans/{id}/approve`.
