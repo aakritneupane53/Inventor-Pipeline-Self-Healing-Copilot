@@ -117,6 +117,25 @@ Planned: `jobs/silver/`, `jobs/gold/`, `sql/`, `config/`, `mcp_lakehouse/`, `bac
 | Something in `docker/` | `docker compose up -d --build` |
 | A new Python package | `cd docker/jupyter && uv add <package>`, then `docker compose up -d --build jupyter` |
 
+## Setting up on another device
+
+Git carries the code and the documents. It does **not** carry `.env`, the data, or the Docker images.
+
+| Step | macOS |
+|---|---|
+| 1. Install | `brew install git just`, and Docker Desktop (`brew install --cask docker`) |
+| 2. Give Docker memory | Docker Desktop > Settings > Resources: at least 6 GB |
+| 3. Get the code | `git clone <repository address>`, then `git checkout <branch>` |
+| 4. Settings | `cp .env.example .env` and fill it in. The values can differ from your other device. |
+| 5. Start and fill | `just up`, `just seed`, `just bronze` |
+| 6. Check | `just test`, and `just bronze` again: `no new rows` |
+
+- All images and packages exist for Intel and Apple Silicon Macs (checked 1 January 2027, not yet run on a Mac).
+- The generator always creates the same data. The same commands and the same `SCALE` give the same rows on every device.
+- Each device has its own data and its own `etl_log`. Loading on one does not change the other.
+- Before you start: `git pull`. Before you stop: commit and push.
+- If port 5432 is in use, another PostgreSQL is running on the Mac. Stop it first.
+
 ## Common problems
 
 | Problem | Fix |
@@ -127,4 +146,5 @@ Planned: `jobs/silver/`, `jobs/gold/`, `sql/`, `config/`, `mcp_lakehouse/`, `bac
 | `just log` says the table is not found | Run `just bronze` once. It creates the log. |
 | `pos_db is empty` | `just seed` |
 | DBeaver: `invalid value for parameter "TimeZone": "Asia/Katmandu"` | Add `-Duser.timezone=Asia/Kathmandu` as the last line of `dbeaver.ini` |
+| `git status` shows nearly every file as changed | Windows git changed the line endings. Use git from WSL only. If you have no real edits (`git diff --ignore-space-at-eol` shows nothing), run `git restore .` |
 | Using both PowerShell and WSL | Both reach the same containers and data. Prefer WSL, where `just` is installed. |

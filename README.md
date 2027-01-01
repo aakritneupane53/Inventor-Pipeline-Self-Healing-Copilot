@@ -2,7 +2,7 @@
 
 Loads stock and purchasing data from PostgreSQL into Iceberg tables through Bronze, Silver and Gold layers. It then reproduces the small-file problem, and gives an AI copilot tools to report table health and clean up **only after a person presses Confirm**.
 
-**Status:** the environment, data generator and Bronze load are built and tested. Silver, Gold, the copilot and the dashboard are not built yet.
+**Status:** the environment, data generator and Bronze load are built and tested. Silver is next. Gold, the copilot and the dashboard are not built yet.
 
 ## Setup
 

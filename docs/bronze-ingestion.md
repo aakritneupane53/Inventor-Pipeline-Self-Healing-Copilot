@@ -1,6 +1,6 @@
 # Bronze ingestion
 
-How rows get from PostgreSQL (`pos_db`) to the Bronze tables (`lakehouse.stg`). **Status: complete and tested (1 January 2027).**
+How rows get from PostgreSQL (`pos_db`) to the Bronze tables (`lakehouse.stg`). **Status: complete, tested and merged to `main` (1 January 2027).**
 
 | | |
 |---|---|

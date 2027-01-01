@@ -6,26 +6,38 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The spec is `docs/Capstone_Project_2_Inventory_Maintenance_Copilot.pdf`; the architecture and rules below come from it and describe the target. Update this section as milestones land.
 
-**Progress (last updated 2027-01-01)**
+### Start here (last updated 2027-01-01, end of day)
 
-- [x] Docker stack, data generator and planted defects. Checked: Iceberg tables on RustFS, data surviving a restart, and seeding 2,000,000 movements.
-- [x] Source rebuilt on 2027-01-01: uuid4 IDs, no keys or other rules, and a generator that plants 8 defects (`docs/defects_and_handling.md`).
-- [x] Day 1 profiling done. `notebooks/01_profiling.ipynb` covers the 8 defects and has been run on the new data.
-- [x] Milestone 1 design agreed: Bronze, Silver and Gold layers, with reject tables and a load log (27 lakehouse tables). The mentor left this choice to us.
-- [x] Cleanups before Silver, done 2027-01-01: shared code moved to `jobs/utils/`, `justfile` added, README shortened.
-- [x] Bronze built, last rewritten 2027-01-01: one static `.sql` file per table, every source row kept as it is. Tests pass, and a full-size load in throwaway tables matched the source, with a rerun adding nothing.
-- [x] Bronze changed to text-only source columns on 2027-01-01 (the user's rule). Tested at full size on a separate test database and schemas: first load, reruns, edits and a new day. All values matched the source. **The Bronze code is complete.**
-- [x] On 2027-01-01 the user emptied everything and filled it again with `just seed`, `just bronze`, `just day`, `just bronze`. Checked: all source columns are strings and no source row is missing. The user fills the real tables themselves; do not seed or load them for them.
-- [ ] **Resume here:** settle the open questions below with the user, then explain the plan for Silver's `stock_movements` and wait for the go-ahead.
-- [ ] Open questions for Silver and Gold: (1) SCD2 (one row per version) or one row per store, supplier and product? The user wants SCD2; the brief says one row, so they may ask the mentor. SCD2 needs real change dates, so `updated_at` on those three source tables. (2) Which row to keep when one ID comes twice in the same load with different values. Suggested: the last good version, or the first row if there is none, and reject the rest.
-- [x] Catalog lock fixed on 2027-01-01 with `CATALOG_CLIENTS: "1"` (cause and evidence in `docs/decisions.md`).
-- [x] Decided by the user on 2027-01-01: deleted source rows stay a known limitation. Do not build `_is_deleted` unless asked.
-- [ ] Open question for the user: Gold schema name. They suggested `tgt`; we recommended keeping `retail`, because the spec requires it.
-- [x] `notebooks/bronze/` added on 2027-01-01: one notebook per table with 6 basic checks (sample of 15 rows, data types, row count, duplicates, missing rows, control columns). One fixed SQL query per cell. `notebooks/logs/01_etl_log.ipynb` does the same for the load log. The user wants these simple enough to explain; Silver and Gold follow the same layout.
-- [ ] Then: Silver, one table at a time, starting with `stock_movements`. Explain each step and wait for the user's go-ahead. Then Gold, then the two runner scripts.
-- [ ] Milestones 2 to 7: not started.
+**Bronze is done and merged to `main`** (pull request #1, commit `4b3063e`). All 12 tests passed on that commit. Current branch: `feature/silver-layer`, with no Silver code yet.
 
-The mentor's starter kit has not arrived. The stack, source schema and generator are our stand-ins, to be adjusted when it does, so keep the PDF's table and column names.
+1. **Ask whether the mentor's starter kit has arrived.** The user expects it soon. Do not copy it over the project: keep it in a separate folder and compare first (table and column names, which tables have `updated_at`, generator commands, Docker services and ports). Until then our stack, schema and generator are stand-ins, so keep the PDF's table and column names.
+2. **Settle the open questions** below. Only the second can affect `stores` onwards; none blocks `stock_movements`.
+3. **Explain the plan for Silver's `stock_movements`**, wait for the user's go-ahead, then build it. Nothing about the plan has been discussed yet.
+
+**Points the Silver plan must answer** (the rules are under "Data" below and in `docs/defects_and_handling.md`):
+- Bronze is all text: convert with `try_cast`, and reject values that do not fit.
+- How Silver knows which Bronze rows are new, so that a rerun changes nothing.
+- Bronze holds old versions of changed rows as well as real duplicates. Silver keeps the newest per ID.
+- Rows with an empty `updated_at` exist: decide which copy is newest, or reject them.
+- Same style as Bronze: one static `.sql` file per table in `jobs/silver/sql/`, tests in throwaway tables, a `just silver` command, simple notebooks in `notebooks/silver/`.
+
+**Open questions for the user**
+- One row per store, supplier and product, or one row per version (SCD2)? The user wants SCD2, the brief says one row, and they may ask the mentor. SCD2 needs `updated_at` on those three source tables and a refill.
+- Which row to keep when one ID comes twice in the same load with different values? Suggested: the last good version, or the first row if there is none, and reject the rest.
+- Gold schema name: `retail` (required by the brief, recommended) or `tgt` (the user's idea).
+
+**Done**
+- [x] Docker stack, data generator with 8 planted defects, uuid4 IDs and no rules in the source tables.
+- [x] Day 1 profiling (`notebooks/01_profiling.ipynb`).
+- [x] Milestone 1 design: Bronze, Silver and Gold, with reject tables and a load log (27 lakehouse tables). The mentor left this choice to us.
+- [x] Bronze: static `.sql` files, all source columns as text, reruns add nothing. Tested at full size on a separate test database.
+- [x] Check notebooks: `notebooks/bronze/` (one per table) and `notebooks/logs/01_etl_log.ipynb`, one fixed SQL query per cell. The user wants them simple enough to explain.
+- [x] Real data on the user's Windows laptop (other devices start empty): 12 months plus one extra day, loaded into Bronze with no row missing. The user fills the real tables themselves; do not seed or load them for them.
+- [x] Decided: deleted source rows stay a known limitation. Do not build `_is_deleted` unless asked.
+
+**Not started:** Silver, Gold, `initial_load.py` and `incremental_load.py` (Milestones 1 and 2), then Milestones 3 to 7.
+
+**Small leftovers:** `03_products.ipynb` and `05_purchase_orders.ipynb` have no saved results, and `01_etl_log.ipynb` has extra cells without results. Offered, not agreed: a `.gitattributes` file with `* text=auto eol=lf`.
 
 **Where things are written down**
 
@@ -39,7 +51,7 @@ The mentor's starter kit has not arrived. The stack, source schema and generator
 | `data_generator/README.md` | Every generator command and the rows it adds |
 | `docs/Kailash_Mart_...Notes.md` | The user's study notes |
 
-On a new device: the data is in local Docker volumes, not in git. Follow the README setup to fill it. `.env` must be created again from `.env.example`.
+The user works on more than one device (Windows with WSL, and probably macOS). On a new device, follow "Setting up on another device" in `docs/setup.md`: `.env` and the data are not in git. Check what this device's tables hold (`just log`) before relying on the row counts in the documents.
 
 ## Commands
 
@@ -133,7 +145,8 @@ Other planned folders: `sql/` (reconciliation queries), `notebooks/` (evidence),
 ## Workflow
 
 - Never add, commit, push, or do anything else with git or GitHub unless the user asks. The branch, commit and PR rules below apply only when they do.
-- One feature branch per milestone (e.g. `feature/m2-incremental-load`), merged to `main` by a pull request described in 2–3 lines.
+- If `git status` in WSL shows nearly every file as changed, only the line endings differ (Windows git rewrote them). Check with `git diff --ignore-space-at-eol`. Do not commit that; the user should use git from WSL only.
+- One feature branch per milestone (e.g. `feature/m2-incremental-load`; the user splits Milestone 1 by layer), merged to `main` by a pull request described in 2–3 lines.
 - Commit messages say what changed and why, e.g. "Deduplicate batch before MERGE to keep reruns idempotent".
 - The copilot (Milestones 5–7) does not start until the mentor signs off Milestones 1–4.
 - The user must be able to defend every line in Q&A: keep code simple and explain non-obvious choices.
