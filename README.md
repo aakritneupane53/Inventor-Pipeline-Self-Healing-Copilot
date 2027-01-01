@@ -43,7 +43,7 @@ You need Docker (about 6 GB of memory, 10 GB of disk) and [just](https://github.
 
 `docker compose down -v` deletes all data.
 
-Containers, networking, folders and common problems: [docs/setup.md](docs/setup.md).
+Setting up on a new laptop, step by step: [docs/new-device-setup.md](docs/new-device-setup.md). Containers, networking, folders and common problems: [docs/setup.md](docs/setup.md).
 
 ## Data layers
 

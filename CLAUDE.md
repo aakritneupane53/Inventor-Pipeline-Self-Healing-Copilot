@@ -45,13 +45,14 @@ The spec is `docs/Capstone_Project_2_Inventory_Maintenance_Copilot.pdf`; the arc
 |---|---|
 | `README.md` | Only what a reader needs: setup, commands, layers, key decisions, defects, tech stack. Keep it short. |
 | `docs/setup.md` | Containers, networking, volumes, settings, folders, common problems. Update it when `docker-compose.yml` or the folders change. |
+| `docs/new-device-setup.md` | Step by step setup on a new laptop (macOS or Windows), with the expected row counts. Update it when the setup steps change. |
 | `docs/bronze-ingestion.md` | How Bronze works, its results, how to add a table, and what Silver needs to know. Read it before building Silver. |
 | `docs/decisions.md` | Every decision with its reason, evidence and cost. Add new ones here. |
 | `docs/defects_and_handling.md` | Each defect per layer, and Bronze's known limits |
 | `data_generator/README.md` | Every generator command and the rows it adds |
 | `docs/Kailash_Mart_...Notes.md` | The user's study notes |
 
-The user works on more than one device (Windows with WSL, and probably macOS). On a new device, follow "Setting up on another device" in `docs/setup.md`: `.env` and the data are not in git. Check what this device's tables hold (`just log`) before relying on the row counts in the documents.
+The user works on more than one device (Windows with WSL, and probably macOS). On a new device, follow `docs/new-device-setup.md`: `.env` and the data are not in git. Check what this device's tables hold (`just log`) before relying on the row counts in the documents.
 
 ## Commands
 

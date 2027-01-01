@@ -1,6 +1,6 @@
 # Project setup
 
-How the project is put together and how the parts talk to each other. For the quick start, see the [README](../README.md).
+How the project is put together and how the parts talk to each other. For the quick start, see the [README](../README.md). For a new laptop, see [new-device-setup.md](new-device-setup.md).
 
 ## The big picture
 
@@ -116,25 +116,6 @@ Planned: `jobs/silver/`, `jobs/gold/`, `sql/`, `config/`, `mcp_lakehouse/`, `bac
 | `.env` or `docker-compose.yml` | `just up` |
 | Something in `docker/` | `docker compose up -d --build` |
 | A new Python package | `cd docker/jupyter && uv add <package>`, then `docker compose up -d --build jupyter` |
-
-## Setting up on another device
-
-Git carries the code and the documents. It does **not** carry `.env`, the data, or the Docker images.
-
-| Step | macOS |
-|---|---|
-| 1. Install | `brew install git just`, and Docker Desktop (`brew install --cask docker`) |
-| 2. Give Docker memory | Docker Desktop > Settings > Resources: at least 6 GB |
-| 3. Get the code | `git clone <repository address>`, then `git checkout <branch>` |
-| 4. Settings | `cp .env.example .env` and fill it in. The values can differ from your other device. |
-| 5. Start and fill | `just up`, `just seed`, `just bronze` |
-| 6. Check | `just test`, and `just bronze` again: `no new rows` |
-
-- All images and packages exist for Intel and Apple Silicon Macs (checked 1 January 2027, not yet run on a Mac).
-- The generator always creates the same data. The same commands and the same `SCALE` give the same rows on every device.
-- Each device has its own data and its own `etl_log`. Loading on one does not change the other.
-- Before you start: `git pull`. Before you stop: commit and push.
-- If port 5432 is in use, another PostgreSQL is running on the Mac. Stop it first.
 
 ## Common problems
 
