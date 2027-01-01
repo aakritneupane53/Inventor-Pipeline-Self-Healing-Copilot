@@ -69,6 +69,7 @@ Example: sale 101 is sent twice with quantity `+3`, for product 2003, which does
 | Decision | Why |
 |---|---|
 | Bronze copies every row as it is, plus 4 control columns | We can always show what the source sent, and rebuild the later layers from it |
+| Bronze stores every source column as text | It accepts any value, so a wrong type never stops the load. Silver converts the types. |
 | A rerun adds nothing | If there are no new rows, the job stops before writing |
 | All SQL is in `.sql` files with real table names | Easy to read: SQL holds the logic, Python only runs it |
 | Wrong signs are fixed and unknown products kept, not rejected | Those sales really happened, so dropping them would make stock totals wrong |

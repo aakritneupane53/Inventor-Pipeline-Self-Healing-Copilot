@@ -1,10 +1,19 @@
 -- Copies new and changed rows from pos_db.public.products (Postgres) to lakehouse.stg.products (Bronze).
 
--- 1. Find the rows to add. There is no updated_at, so compare with the latest version in Bronze.
+-- 1. Turn every source column into text, then find the rows to add. There is no updated_at, so compare with the latest version in Bronze.
 --    If any row of a product_id is new or different, take all source rows with that product_id.
 --    <=> is an equals sign that also matches two empty values.
 CREATE OR REPLACE TEMP VIEW new_products AS
-WITH latest_in_bronze AS (
+WITH source_as_text AS (
+    SELECT CAST(product_id AS STRING) AS product_id,
+           CAST(product_name AS STRING) AS product_name,
+           CAST(category AS STRING) AS category,
+           CAST(brand AS STRING) AS brand,
+           CAST(supplier_id AS STRING) AS supplier_id,
+           CAST(reorder_level AS STRING) AS reorder_level
+    FROM pos_db.public.products
+),
+latest_in_bronze AS (
     SELECT product_id, product_name, category, brand, supplier_id, reorder_level
     FROM (SELECT *, rank() OVER (PARTITION BY product_id ORDER BY _ingested_at DESC) AS version
           FROM lakehouse.stg.products)
@@ -12,7 +21,7 @@ WITH latest_in_bronze AS (
 ),
 changed AS (
     SELECT s.product_id
-    FROM pos_db.public.products s
+    FROM source_as_text s
     LEFT ANTI JOIN latest_in_bronze b
        ON s.product_id <=> b.product_id
       AND s.product_name <=> b.product_name
@@ -22,7 +31,7 @@ changed AS (
       AND s.reorder_level <=> b.reorder_level
 )
 SELECT s.product_id, s.product_name, s.category, s.brand, s.supplier_id, s.reorder_level
-FROM pos_db.public.products s
+FROM source_as_text s
 LEFT SEMI JOIN changed c ON s.product_id <=> c.product_id;
 
 -- 2. Count them. If there are none, Python stops here and nothing is written.
